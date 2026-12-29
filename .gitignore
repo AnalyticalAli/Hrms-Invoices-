@@ -1,0 +1,7 @@
+node_modules/
+comparison/
+preview.png
+*.csv
+*.exe
+billing-prototype.html
+*.log
