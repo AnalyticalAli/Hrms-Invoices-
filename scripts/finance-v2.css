@@ -379,3 +379,16 @@ body:has(.v2dialog[open]) {
 .split-entry{display:flex;align-items:center;flex-wrap:wrap;gap:14px}
 .split-entry>*{flex:1 1 170px;min-width:0}
 .split-entry b{display:block;font-size:18px}
+.vd-entry{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:16px 0;border-top:1px solid var(--shark-200)}
+.vd-entry:last-child{padding-bottom:0}
+.vd-entry>div:first-child{flex:1 1 190px;min-width:0;overflow-wrap:anywhere}
+.vd-entry p{font-size:12px;line-height:1.5;color:var(--shark-600);margin:3px 0 0}
+.vd-entry .row,.vd-actions{gap:6px}
+.vd-entry a.btn{text-decoration:none;color:var(--shark-800)}
+.vd-actions .btn,.vd-entry .btn{min-height:34px;border-radius:9px}
+.vd-actions .btn-primary{background:var(--primary-soft);color:var(--primary-d);border:1px solid var(--info-line);box-shadow:none}
+.vd-actions .btn-primary:hover{background:var(--primary-soft-h)}
+.v2dialog textarea{font:inherit;min-height:144px;padding:10px;border:1px solid var(--shark-300);border-radius:8px}
+.vendor-modal .vm-tabs{overflow-x:auto}
+.vendor-modal .vm-tab{flex-shrink:0}
+@media(max-width:640px){.vd-entry>div:first-child{flex-basis:65%}.vd-entry .row{width:100%}}

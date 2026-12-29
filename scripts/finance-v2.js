@@ -112,8 +112,8 @@
       "batch",
     ],
     [
-      "Match a vendor invoice",
-      "Compare 168 vendor hours with 160 approved hours. Return it or load a corrected invoice.",
+      "Create a client invoice",
+      "Review the approved hours and billing amount, then generate the invoice.",
       "batch",
     ],
     [
@@ -160,7 +160,7 @@
     ],
     [
       "Explore sub-vendors",
-      "Expand Horizon and Xpand IT. Both link to Tech Soft. Open Manage links to add another company.",
+      "Expand Horizon and Xpand IT. Both link to Tech Soft. Open Edit sub-vendors to add another company.",
       "suppliers",
     ],
   ];
@@ -205,33 +205,11 @@
           "afterend",
           `<a class="v2tip" href="#/agreements">${dueReviews().length} agreement reviews due within 30 days →</a>`,
         );
-    if (r === "batch" && S.ui.batch.step === 4 && !S.ui.batch.created) {
-      root.querySelector(".wiz")?.insertAdjacentHTML(
-        "afterend",
-        `<div class="card-body">${selPls()
-          .map((p) => {
-            const v = vendorOf(p),
-              h = draftFor(p).hours;
-            return v && !v.direct
-              ? row(
-                  consOf(p).name,
-                  v.name + " · " + h + " approved hours",
-                  matchOK(p, h) ? "Matched" : "Check vendor invoice",
-                  buttons("Check invoice", "v2Match", p.id),
-                )
-              : row(
-                  consOf(p).name,
-                  "Direct employee",
-                  "No vendor invoice needed",
-                  "",
-                );
-          })
-          .join("")}</div>`,
-      );
-    }
   };
   const popup = document.createElement("dialog");
   popup.className = "v2dialog";
+  // Keep wheel and touch scrolling inside native dialogs instead of the page.
+  popup.setAttribute("data-lenis-prevent", "");
   document.body.append(popup);
   function show(title, html, submit, label = "Save") {
     popup.innerHTML = `<form><div class="v2head"><h2>${esc(title)}</h2><button class="btn btn-sm" type="button" data-close aria-label="Close">×</button></div><div class="v2body">${html}<p role="alert"></p></div>${submit ? `<div class="v2head"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn btn-primary">${label}</button></div>` : ""}</form>`;
@@ -332,7 +310,7 @@
  <div><button class="vt-name" data-act="openVendor" data-a="${id}">${esc(v.name)}</button>
  <p>${up ? "Under " + esc(ve(up).name) : "Direct vendor"} · ${kids.length} sub-vendor${kids.length === 1 ? "" : "s"}</p></div></div>
  <div class="vt-status" title="${esc(needs.join(", "))}">${badge(needs.length ? needs.length + " items missing" : "Complete", needs.length ? "warning" : "success")}<p>${esc(record(v).ar)}</p></div>
- <div class="row wrap">${buttons("Documents", "v2Vendor", id)}${buttons("MSA", "vtAgreement", (up || "") + "/" + id)}${buttons("Manage links", "vtManage", id)}</div></div>` +
+ <div class="row wrap vd-actions">${action("View documents","vendorFiles",id,"file",true)}${msaAction(v,up)}${linkAction(v)}</div></div>` +
       (open
         ? kids
             .filter((k) => !path.includes(k))
@@ -350,10 +328,70 @@
     let [parent, id] = key.split("/");
     ACT.v2Msa(id, parent);
   };
-  ACT.vtManage = (id) => {
-    ACT.v2Vendor(id);
-    popup.querySelector("#vt-edit").scrollIntoView({ block: "center" });
-  };
+const action=(label,act,a,icon,primary=false)=>btn(label,{act,a,icon,cls:'btn-sm '+(primary?'btn-primary':'')})
+const msaAction=(v,up)=>action((up?v.linkMSAs?.[up]:v.msa)?.file?'Review MSA':'Add MSA','vtAgreement',(up||'')+'/'+v.id,'file')
+const linkAction=v=>action(children(v.id).length?'Edit sub-vendors':'Add sub-vendor','vtManage',v.id,'users')
+ACT.vtManage=id=>{
+ const v=ve(id),links=[...children(id)],pending=new Map()
+ show('Sub-vendors of '+v.name,`<input type="hidden" name="legal" value="${esc(v.name)}"><section id="vt-edit"></section>`,()=>{
+ if(!popup.querySelector('#vt-inline').hidden)return 'Add the company or cancel the link first.'
+ v.children=links
+ S.data.vendors.push(...pending.values())
+ expanded.add(id)
+ audit('Sub-vendors updated · '+v.name)
+ },'Save sub-vendors')
+ editLinks(v,links,pending)
+}
+ACT.vendorFiles=id=>{
+ ACT.openVendor(id,'documents')
+ setTimeout(()=>{
+   if(S.ui.drawer?.id===id && S.ui.drawer.tab==='documents')ACT.vmTab('documents')
+ },450)
+}
+const urls=new WeakMap()
+function fileRow(title,file,detail,controls,status){
+ const name=typeof file==='string'?file.replace(/^F-[\w-]+ · /,''):file?.name
+ if(file instanceof File&&!urls.has(file))urls.set(file,URL.createObjectURL(file))
+ const url=blobs.get(file)||urls.get(file)
+ const actions=url?`<a class="btn btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${ic('eye',15)} View</a><a class="btn btn-sm" download="${esc(name)}" href="${esc(url)}">${ic('download',15)} Download</a>`:''
+ return `<div class="vd-entry"><div><b>${esc(title)}</b>${detail?`<p>${esc(detail)}</p>`:''}${name?`<p>${esc(name)}${!url?' · Preview unavailable':''}</p>`:''}</div>${status||badge(name?'On file':'Missing',name?'success':'warning')}<div class="row wrap">${actions}${controls}</div></div>`
+}
+const docNames={w9:'Signed W-9',insurance:'Insurance certificate',remit:'Bank instructions'}
+ACT.changeDocument=key=>{
+ const [id,k]=key.split('/'),v=ve(id),f=record(v)
+ show((f[k]?'Replace ':'Upload ')+docNames[k],`<b>${esc(v.name)}</b>${attachment(k,'Choose a file',f[k])}${k==='insurance'?input('expires','Insurance valid through',f.expires,'date'):''}`,data=>{
+ if(!data[k]?.name)return 'Choose a file first.'
+ let err=upload(data,[k],f)
+ if(err)return err
+ v.paper={...f,...data};audit(docNames[k]+' updated · '+v.name)
+ },f[k]?'Replace file':'Upload file')
+}
+ACT.insuranceMail=id=>{
+ const v=ve(id),f=record(v)
+ show('Request renewed insurance',`${input('to','Recipient',f.ar,'email')}<label>Message<textarea name="message" required>${esc(`Hello ${f.contact||v.name},\n\nPlease send an updated insurance certificate for ${v.name}${f.expires?' covering the period after '+fmtD(f.expires):''}.\n\nThank you.`)}</textarea></label><small>Simulated email only.</small>`,data=>{
+ if(!data.message)return 'Enter a message.'
+ v.insuranceReminder=TODAY
+ audit('Insurance reminder simulated · '+v.name+' · '+data.to)
+ },'Send reminder')
+}
+window.vendorFilesSection=v=>{
+ const f=record(v)
+ const docs=Object.entries(docNames).map(([k,l])=>{
+ const insurance=k==='insurance',expired=insurance&&f.expires&&f.expires<TODAY
+ return fileRow(l,f[k],insurance?[f.expires?'Valid through '+fmtD(f.expires):'',v.insuranceReminder?'Reminder sent '+fmtD(v.insuranceReminder):''].filter(Boolean).join(' · '):'',action(f[k]?'Replace':'Upload','changeDocument',v.id+'/'+k,'upload')+(insurance?action('Send reminder','insuranceMail',v.id,'mail'):''),expired?badge('Expired','danger'):null)
+ }).join('')
+ const msas=agreements().filter(a=>a.id===v.id||a.parent===v.id).map(a=>{
+ const m=a.msa||{},other=a.parent?(a.id===v.id?ve(a.parent).name:ve(a.id).name):m.other||'APT IT'
+ return fileRow('MSA with '+other,m.file,[m.start?'Effective '+fmtD(m.start):'',m.review?'Review '+fmtD(m.review):''].filter(Boolean).join(' · '),action(m.file?'Edit MSA & reminder':'Add MSA','vtAgreement',(a.parent||'')+'/'+a.id,m.file?'clock':'upload'))
+ }).join('')
+ const orders=S.data.placements.filter(p=>vendorOf(p)?.id===v.id||p.vendorPath?.includes(v.id)).map(p=>{
+ const c=p.contract||{},date=c.until||p.poExpiryDate,who=p.id+' · '+consOf(p).name
+ const file=c.file||p.poFile
+ return fileRow('PO · '+(c.po||p.poNumber||p.id),file,who+(date?' · Valid through '+fmtD(date):''),action(file?'Update PO':'Add PO','v2Chain',p.id,'file'),date&&date<TODAY?badge('Expired','danger'):null)+(c.file&&p.poFile?fileRow('Placement attachment',p.poFile,who,''):'')+(c.proof?fileRow('Signed vendor links',c.proof,who,''):'')
+ }).join('')
+ const card=(icon,title,html,control='')=>`<section class="pm-card vm-card">${vmCardHead(icon,title,'',control)}${html}</section>`
+ return card('file','Company documents',`<p class="small muted">Use sample files only. Preview and download are available until you reload.</p>`+docs,action('Edit vendor details','v2Vendor',v.id,'edit'))+card('clock','Master services agreements',msas)+card('briefcase','Purchase orders',orders||'<p class="small muted">No linked placements yet.</p>')
+}
   VIEWS.suppliers = () =>
     view(
       "Vendors",
@@ -371,7 +409,7 @@
     );
   window.vendorSection = (
     v,
-  ) => `<section class="pm-card vm-card">${vmCardHead("users", "Sub-vendors", "", buttons("Manage links", "vtManage", v.id, true))}
+  ) => `<section class="pm-card vm-card">${vmCardHead("users", "Sub-vendors", "", linkAction(v))}
 ${
   parents(v.id).length
     ? `<p class="small">Parent vendors · ${parents(v.id)
@@ -387,7 +425,7 @@ ${
         record(ve(k)).ar,
         ve(k).linkMSAs?.[v.id] ? "MSA on file" : "MSA missing",
         buttons("Profile", "openVendor", k) +
-          buttons("MSA", "vtAgreement", v.id + "/" + k),
+          msaAction(ve(k),v.id),
       ),
     )
     .join("") || '<p class="small muted">No linked sub-vendors yet.</p>'
@@ -538,7 +576,7 @@ ${
  <div class="vf-pair">${input("tax", "Tax ID · last four digits", f.tax, "text", 'pattern="[0-9]{4}" maxlength="4" inputmode="numeric"')}${input("expires", "Insurance valid through", f.expires, "date", "")}</div>
  ${attachment("w9", "Signed W-9", f.w9)}${attachment("insurance", "Insurance certificate", f.insurance)}</details>
  <details><summary>Bank details ${direct ? "" : "(optional)"}</summary><p>${direct ? "Needed for direct payments." : "Only direct payees need bank instructions."}</p>${input("bank", "Bank name and last four digits", f.bank, "text", "")}${attachment("remit", "Payment instructions", f.remit)}</details>
- <small>Use sample data only. Manage signed agreements from the MSA button after saving.</small>`,
+ <small>Use sample data only. After saving, open View documents to add agreements.</small>`,
       (data) => {
         if (!popup.querySelector("#vt-inline").hidden)
           return "Add the company to the list or cancel the link first.";
@@ -855,73 +893,6 @@ ${
           )
           .join(""),
     );
-  const matchOK = (p, h) => {
-    let d = vendorDocFor(p.id, S.ui.batch.period);
-    return d?.status === "Accepted" && +d.hours === +h && +d.rate === +p.pay;
-  };
-  ACT.v2Match = (id) => {
-    const p = pl(id),
-      b = S.ui.batch,
-      v = vendorOf(p),
-      d = vendorDocFor(id, b.period),
-      hours = draftFor(p).hours;
-    let sample = false;
-    show(
-      "Match vendor invoice",
-      `<b>${esc(v.name)} · ${esc(consOf(p).name)}</b><p>${fmtD(pe(b.period).start)} – ${fmtD(pe(b.period).end)} · ${hours} approved hours × ${money(p.pay)}</p>${sampleButton}${attachment("fileName", "Vendor invoice", d?.fileName)}${input("ref", "Vendor invoice number", d?.ref)}${input("hours", "Vendor hours", d?.hours, "number", 'min="0" step=".01" required')}${input("rate", "Rate per hour", d?.rate, "number", 'min=".01" step=".01" required')}<label><span><input type="checkbox" required> I checked the consultant, period and approved timesheet.</span></label><p>Differences return the invoice for correction. Matching figures unlock invoice creation.</p>`,
-      (data) => {
-        let err = upload(
-          data,
-          ["fileName"],
-          sample ? { fileName: "Example vendor invoice.pdf" } : d || {},
-        );
-        if (err) return err;
-        if (!data.fileName || !data.ref)
-          return "Attach the vendor invoice and enter its reference.";
-        let docs = (S.data.vendorDocs ??= []);
-        if (
-          docs.some(
-            (a) =>
-              a !== d &&
-              a.vendor === v.id &&
-              a.ref?.toLowerCase() === data.ref.toLowerCase(),
-          )
-        )
-          return "Reference already used by this vendor.";
-        const ok = +data.hours === +hours && +data.rate === +p.pay;
-        let doc = d || {
-          id: uid("VD"),
-          consultant: p.consultant,
-          placement: id,
-          period: b.period,
-          vendor: v.id,
-          uploaded: TODAY,
-          by: "Ganesh",
-          size: 0,
-        };
-        if (!d) docs.unshift(doc);
-        Object.assign(doc, data, {
-          ext: vdExt(data.fileName),
-          status: ok ? "Accepted" : "Returned",
-          note: ok ? "Matched" : "Hours or rate differ",
-        });
-        audit(
-          (ok ? "Matched" : "Returned for correction") +
-            " · " +
-            v.name +
-            " · " +
-            data.hours +
-            " h",
-        );
-      },
-      "Check match",
-    );
-    popup.querySelector("#v2fill").onclick = (e) => {
-      sample = true;
-      fill({ hours, rate: p.pay, ref: "V-" + p.id + "-" + b.period });
-      e.target.textContent = "Corrected sample invoice attached";
-    };
-  };
   window.checkV2Batch = (list) => {
     if (!list.length) return false;
     for (const { p, d } of list) {
@@ -931,11 +902,6 @@ ${
       }
       if (p.contract && p.contract.until < d.per.end) {
         toast("Renew the order in Directory → Agreements.", "warning");
-        return false;
-      }
-      const v = vendorOf(p);
-      if (v && !v.direct && !matchOK(p, d.hours)) {
-        ACT.v2Match(p.id);
         return false;
       }
     }
@@ -1017,25 +983,8 @@ ${
             b.ocr = "done";
             b.confirmed[p.id] = true;
             b.step = 4;
-            S.data.vendorDocs.unshift({
-              id: uid("VD"),
-              placement: p.id,
-              period: t.id,
-              vendor: vendorOf(p).id,
-              consultant: p.consultant,
-              hours: 168,
-              rate: p.pay,
-              status: "Uploaded",
-              fileName: "Sample.pdf",
-              ext: "pdf",
-              ref: "SAMPLE-168",
-              size: 4000,
-              uploaded: TODAY,
-              by: "Ganesh",
-            });
           }
           render();
-          if (n === 5) ACT.v2Match(p.id);
           if (n === 4 || n === 6) ACT.sampleFiles(p.id);
         }
       }

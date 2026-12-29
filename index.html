@@ -5217,7 +5217,7 @@ function dVendor(d){
   const dirty = (f.email||'').trim()!==email || +f.terms!==+v.terms;
   const emailErr = f.tried && !EMAIL_RE.test((f.email||'').trim());
   const clients = [...new Set(row.activePlaces.map(p=>cl(p.client).name))];
-  const tabs = [['overview','Vendor overview','briefcase'],['subvendors','Sub-vendors','users'],['placements','Active placements','users'],['client','Client invoices','file']];
+  const tabs = [['overview','Overview','briefcase'],['documents','Documents & agreements','file'],['subvendors','Sub-vendors','users'],['placements','Active placements','users'],['client','Client invoices','file']];
   const counts = { subvendors:(v.children||[]).length, placements:row.activePlaces.length, client:invoices.length };
   const stat = (icon, n, label, to) => `<button type="button" class="vm-stat" data-act="vmTab" data-a="${to}"><span class="vm-stat-ic">${ic(icon,20,2)}</span><span class="col"><b>${n}</b><span>${label}</span></span>${ic('chevR',16,2)}</button>`;
   const about = row.activeCons.length
@@ -5244,7 +5244,7 @@ function dVendor(d){
       <section class="pm-card vm-card vm-about">${vmCardHead('users','About this vendor','')}<p>${about}</p><button type="button" class="vm-link" data-act="vmTab" data-a="placements">View active placements${ic('arrowR',14,2)}</button></section>
     </div>
 `;
-  const body = vmSec('overview', overview) + vmSec('subvendors',window.vendorSection(v)) + vmSec('placements', vmPlacements(row)) + vmSec('client', vmClientInvoices(d, v, 5));
+  const body = vmSec('overview', overview) + vmSec('documents',window.vendorFilesSection(v)) + vmSec('subvendors',window.vendorSection(v)) + vmSec('placements', vmPlacements(row)) + vmSec('client', vmClientInvoices(d, v, 5));
   return `<div class="pm-head vm-head">
     <span class="pm-avatar vm-avatar">${ic('building',22,2)}</span>
     <div class="grow">
@@ -6433,7 +6433,7 @@ ACT.copyRef = ref => { const done = () => { const el = document.getElementById('
 
 /* Openers */
 ACT.openInv = id => openDrawer({ type:'inv', id });
-ACT.openVendor = id => { const v = ve(id); if(v) openDrawer({ type:'vendor', id, tab:'overview', edit:false, q:'', filter:'all', page:0, f:{ email:v.invoiceEmail||v.email||'', terms:String(v.terms||30), tried:false } }); };
+ACT.openVendor = (id,tab) => { const v = ve(id); if(v) openDrawer({ type:'vendor', id, tab:tab==='documents'?'documents':'overview', edit:false, q:'', filter:'all', page:0, f:{ email:v.invoiceEmail||v.email||'', terms:String(v.terms||30), tried:false } }); };
 ACT.vmTab = key => {
   const d = S.ui.drawer; if(!d || !VM_TYPES.includes(d.type)) return;
   d.tab = key; if(S.ui.menu){ S.ui.menu = null; render(); }
