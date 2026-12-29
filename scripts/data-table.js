@@ -743,22 +743,29 @@
 
     register({
       id: 'clients',
-      minWidth: '1480px',
+      minWidth: '1080px',
       features: { columnVisibility: true, columnReorder: true, columnResize: true, columnPin: true, savedViews: true, headerSort: true },
       systemViews: [
-        { id: 'all', label: 'All Clients' }
+        { id: 'all', label: 'All Clients', filters: { status: 'all' } },
+        { id: 'active', label: 'Active', filters: { status: 'active' } },
+        { id: 'inactive', label: 'Inactive', filters: { status: 'inactive' } }
       ],
       columns: [
-        { id: 'client', label: 'Client', visible: true, locked: true, pin: 'start', sortable: true, width: 180 },
-        { id: 'contact', label: 'Primary contact', visible: true, sortable: true, width: 130 },
-        { id: 'cycle', label: 'Billing cycle', visible: true, width: 220 },
-        { id: 'terms', label: 'Payment terms', visible: true, width: 100 },
-        { id: 'prefix', label: 'Invoice prefix', visible: true, width: 100 },
-        { id: 'recipient', label: 'Invoice recipient', visible: true, width: 190 },
-        { id: 'po', label: 'PO', visible: true, width: 110 },
-        { id: 'placements', label: 'Active placements', visible: true, width: 110 },
-        { id: 'readiness', label: 'Billing readiness', visible: true, width: 140 },
-        { id: 'actions', label: 'Actions', visible: true, locked: true, pin: 'end', width: 120 }
+        { id: 'code', label: 'Client ID', visible: true, sortable: true, width: 110 },
+        { id: 'client', label: 'Client name', visible: true, locked: true, sortable: true, width: 190 },
+        { id: 'created', label: 'Created', visible: true, sortable: true, width: 120 },
+        { id: 'modified', label: 'Modified', visible: true, sortable: true, width: 120 },
+        { id: 'modifiedBy', label: 'Modified by', visible: true, sortable: true, width: 140 },
+        { id: 'status', label: 'Status', visible: true, width: 110 },
+        { id: 'contact', label: 'Primary contact', visible: false, sortable: true, width: 130 },
+        { id: 'cycle', label: 'Billing cycle', visible: false, width: 220 },
+        { id: 'terms', label: 'Payment terms', visible: false, width: 110 },
+        { id: 'prefix', label: 'Invoice prefix', visible: false, width: 110 },
+        { id: 'recipient', label: 'Invoice recipient', visible: false, width: 190 },
+        { id: 'po', label: 'PO', visible: false, width: 120 },
+        { id: 'placements', label: 'Active placements', visible: false, width: 130 },
+        { id: 'readiness', label: 'Billing readiness', visible: false, width: 140 },
+        { id: 'actions', label: 'Actions', visible: true, locked: true, pin: 'end', width: 290 }
       ]
     });
 

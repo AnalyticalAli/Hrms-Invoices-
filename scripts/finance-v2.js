@@ -164,7 +164,8 @@
       "suppliers",
     ],
   ];
-  window.financeGroup = (r) => Object.keys(groups).find((g) => groups[g][r]);
+  window.financeGroup = (r) =>
+    r === "client" ? "clients" : Object.keys(groups).find((g) => groups[g][r]);
   for (const [g, tabs] of Object.entries(groups))
     for (const [key, label] of Object.entries(tabs))
       META[key] = [
@@ -192,7 +193,7 @@
       )
         .map(
           ([k, l]) =>
-            `<a href="#/${k}" ${r === k ? 'aria-current="page"' : ""}>${l}</a>`,
+            `<a href="#/${k}" ${r === k || (r === "client" && k === "clients") ? 'aria-current="page"' : ""}>${l}</a>`,
         )
         .join(
           "",
@@ -230,6 +231,15 @@
   }
   const input = (k, l, value = "", type = "text", options = "required") =>
     `<label>${esc(l)}<input name="${k}" type="${type}" value="${esc(value)}" ${options}></label>`;
+  function subVendorFields(f = {}, prefix = "") {
+    const field = (key, label, type = "text", attrs = 'pattern=".*\\S.*"') =>
+      input(prefix + key, label, f[key] || "", type, "required " + attrs);
+    return `<small>Use sample data only. Type the authorized signer’s full name as the signature.</small>
+      <div class="vf-pair">${field("displayName", "Name")}${field("legal", "Company name")}</div>
+      <div class="vf-pair">${field("federalTaxId", "Federal Tax ID", "text", 'pattern="[0-9]{2}-?[0-9]{7}" placeholder="12-3456789" title="Enter nine digits, with an optional dash after the first two."')}${field("msaDate", "MSA date", "date", "")}</div>
+      <div class="vf-pair">${field("contact", "Contact person")}${field("ar", "Email", "email", "")}</div>
+      <div class="vf-pair">${field("phone", "Mobile number", "tel", 'pattern="[+]?(?:[ .\\(\\)\\-]*[0-9]){7,15}" title="Enter 7 to 15 digits."')}${field("signature", "Authorized signature")}</div>`;
+  }
   const sampleButton =
     '<button type="button" class="btn" id="v2fill">Use sample details</button>';
   function fill(values) {
@@ -356,6 +366,7 @@ function fileRow(title,file,detail,controls,status){
  const actions=url?`<a class="btn btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${ic('eye',15)} View</a><a class="btn btn-sm" download="${esc(name)}" href="${esc(url)}">${ic('download',15)} Download</a>`:''
  return `<div class="vd-entry"><div><b>${esc(title)}</b>${detail?`<p>${esc(detail)}</p>`:''}${name?`<p>${esc(name)}${!url?' · Preview unavailable':''}</p>`:''}</div>${status||badge(name?'On file':'Missing',name?'success':'warning')}<div class="row wrap">${actions}${controls}</div></div>`
 }
+window.financeFiles={row:fileRow,add(file){const key=uid('F')+' · '+file.name;blobs.set(key,URL.createObjectURL(file));return key}}
 const docNames={w9:'Signed W-9',insurance:'Insurance certificate',remit:'Bank instructions'}
 ACT.changeDocument=key=>{
  const [id,k]=key.split('/'),v=ve(id),f=record(v)
@@ -460,7 +471,7 @@ ${
         box.querySelector(".vf-pair").hidden = true;
         pane.hidden = false;
         pane.innerHTML = `<b>${newCompany ? "New sub-vendor" : "Link a vendor"} under ${esc(name)}</b>
- ${newCompany ? '<label>Legal business name<input id="child-name" required></label><label>Billing email<input id="child-email" required type="email"></label><p>You can complete this company’s documents from its own profile later.</p>' : `<label>Choose an existing company<select required><option value="">Select vendor</option>${available.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>`}
+ ${newCompany ? subVendorFields({}, "child-") : `<label>Choose an existing company<select required><option value="">Select vendor</option>${available.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>`}
  <p role="alert"></p><div class="row"><button type="button" class="btn btn-sm">Cancel</button><button type="button" class="btn btn-primary btn-sm">Add to list</button></div>`;
         const [cancel, confirm] = pane.querySelectorAll("button");
         const submit = form.querySelector("[type=submit]");
@@ -475,8 +486,10 @@ ${
           for (const el of pane.querySelectorAll("input,select"))
             if (!el.reportValidity()) return;
           if (newCompany) {
-            const legal = pane.querySelector("#child-name").value.trim(),
-              ar = pane.querySelector("#child-email").value.trim();
+            const paper = Object.fromEntries(Array.from(pane.querySelectorAll("input"),
+              el => [el.name.slice("child-".length), el.value.trim()]));
+            const { legal, ar, contact, phone } = paper;
+            paper.tax = paper.federalTaxId.slice(-4);
             if (
               !legal ||
               [
@@ -496,12 +509,12 @@ ${
               email: ar,
               invoiceEmail: ar,
               contactEmail: ar,
-              contact: "",
-              phone: "",
+              contact,
+              phone,
               terms: 30,
               contactPref: "yes",
               children: [],
-              paper: { legal, ar },
+              paper,
             });
             links.push(id);
           } else links.push(pane.querySelector("select").value);
@@ -560,6 +573,7 @@ ${
       pending = new Map(),
       v = ve(id) || { id: uid("V"), name: "", terms: 30, contactPref: "yes" },
       f = record(v);
+    const isSubVendor = !!f.displayName || (id !== "new" && parents(id).length > 0);
     const direct =
       id === "new" ||
       v.directSupplier ||
@@ -568,12 +582,13 @@ ${
     let sample = false;
     show(
       id === "new" ? "Add vendor" : "Edit vendor",
-      `<div class="vt-item"><p>Only name and billing email are needed to save.</p>${sampleButton}</div>
+      `<div class="vt-item"><p>${isSubVendor ? "Sub-vendor details" : "Only name and billing email are needed to save."}</p>${sampleButton}</div>
+ ${isSubVendor ? subVendorFields({displayName:v.name, phone:v.phone, ...f}) : `
  ${input("legal", "Legal business name", f.legal)}
- <div class="vf-pair">${input("ar", "Billing email", f.ar, "email")}${input("contact", "Billing contact (optional)", f.contact, "text", "")}</div>
+ <div class="vf-pair">${input("ar", "Billing email", f.ar, "email")}${input("contact", "Billing contact (optional)", f.contact, "text", "")}</div>`}
  <section id="vt-edit"></section>
  <details><summary>Tax & insurance</summary><p>Complete these documents before finishing onboarding.</p>
- <div class="vf-pair">${input("tax", "Tax ID · last four digits", f.tax, "text", 'pattern="[0-9]{4}" maxlength="4" inputmode="numeric"')}${input("expires", "Insurance valid through", f.expires, "date", "")}</div>
+ <div class="vf-pair">${isSubVendor ? "" : input("tax", "Tax ID · last four digits", f.tax, "text", 'pattern="[0-9]{4}" maxlength="4" inputmode="numeric"')}${input("expires", "Insurance valid through", f.expires, "date", "")}</div>
  ${attachment("w9", "Signed W-9", f.w9)}${attachment("insurance", "Insurance certificate", f.insurance)}</details>
  <details><summary>Bank details ${direct ? "" : "(optional)"}</summary><p>${direct ? "Needed for direct payments." : "Only direct payees need bank instructions."}</p>${input("bank", "Bank name and last four digits", f.bank, "text", "")}${attachment("remit", "Payment instructions", f.remit)}</details>
  <small>Use sample data only. After saving, open View documents to add agreements.</small>`,
@@ -600,8 +615,10 @@ ${
             : f,
         );
         if (err) return err;
+        if (isSubVendor) data.tax = data.federalTaxId.slice(-4);
         Object.assign(v, {
           name: data.legal,
+          phone: isSubVendor ? data.phone : v.phone,
           paper: data,
           email: data.ar,
           invoiceEmail: data.ar,
@@ -636,6 +653,11 @@ ${
       sample = true;
       fill({
         legal: f.legal || "Sample Staffing LLC",
+        displayName: f.displayName || v.name || "Sample Staffing",
+        federalTaxId: "00-0004312",
+        msaDate: TODAY,
+        phone: "+1 202 555 0100",
+        signature: "Alex Example",
         tax: "4312",
         expires: addDays(TODAY, 365),
         bank: "Sample Bank • 7890",
@@ -687,7 +709,7 @@ ${
     let demo = false;
     show(
       "Master services agreement",
-      `<b>${esc(v.name)}</b>${sampleButton}${input("other", "Other signing company", parent ? ve(parent).name : f.other || "APT IT", "text", parent ? "readonly" : "required")}${attachment("file", "Signed agreement", f.file)}${input("start", "Effective date", f.start, "date")}<label><span><input name="annual" type="checkbox" ${f.review ? "checked" : ""}> Remind me after one year</span></label>${input("owner", "Internal review email", f.owner || "finance@example.com", "email")}${input("review", "Reminder date · change to reschedule", f.review, "date", "")}<p>Turn off the reminder after review. Replacing this agreement replaces its reminder.</p>`,
+      `<b>${esc(v.name)}</b>${sampleButton}${input("other", "Other signing company", parent ? ve(parent).name : f.other || "APT IT", "text", parent ? "readonly" : "required")}${attachment("file", "Signed agreement", f.file)}${input("start", "Effective date", f.start || (parent && parents(v.id).length === 1 ? v.paper?.msaDate : ""), "date")}<label><span><input name="annual" type="checkbox" ${f.review ? "checked" : ""}> Remind me after one year</span></label>${input("owner", "Internal review email", f.owner || "finance@example.com", "email")}${input("review", "Reminder date · change to reschedule", f.review, "date", "")}<p>Turn off the reminder after review. Replacing this agreement replaces its reminder.</p>`,
       (data) => {
         const err = upload(
           data,
@@ -704,6 +726,10 @@ ${
           v.linkMSAs ??= {};
           v.linkMSAs[parent] = data;
         } else v.msa = data;
+        if (cl(v.id)) {
+          v.msaFile = null;
+          touchClient(v);
+        }
         audit("Agreement updated · " + v.name);
       },
     );
