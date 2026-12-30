@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const groups = {
+    reviews:{reviews:'Approvals'},
     overview: {
       overview: "Needs attention",
       reports: "Reports",
@@ -67,7 +68,7 @@
   const party = (id) => parties().find((v) => v.id === id);
   const agreements = () =>
     parties().flatMap((v) => [
-      ...(!parents(v.id).length ||
+      ...(needsReview(v) || !parents(v.id).length ||
       v.directSupplier ||
       v.msa ||
       S.data.consultants.some((c) => c.vendor === v.id)
@@ -181,7 +182,7 @@
   window.financeTabs = () => {
     const r = ROUTE.path,
       g = window.financeGroup(r);
-    if (!g) return;
+    if (!g || r==='reviews') return;
     const root =
       document.querySelector("#view .page") || document.querySelector("#view");
     root.classList.add("finance-view");
@@ -319,8 +320,8 @@
  <div class="vt-identity">${kids.length ? `<button type="button" aria-label="${open ? "Collapse" : "Expand"} ${esc(v.name)}" aria-expanded="${open}" data-act="vtToggle" data-a="${key}">${ic(open ? "chevD" : "chevR", 16)}</button>` : '<span class="vt-space"></span>'}
  <div><button class="vt-name" data-act="openVendor" data-a="${id}">${esc(v.name)}</button>
  <p>${up ? "Under " + esc(ve(up).name) : "Direct vendor"} · ${kids.length} sub-vendor${kids.length === 1 ? "" : "s"}</p></div></div>
- <div class="vt-status" title="${esc(needs.join(", "))}">${badge(needs.length ? needs.length + " items missing" : "Complete", needs.length ? "warning" : "success")}<p>${esc(record(v).ar)}</p></div>
- <div class="row wrap vd-actions">${action("View documents","vendorFiles",id,"file",true)}${msaAction(v,up)}${linkAction(v)}</div></div>` +
+ <div class="vt-status">${v.status?clientStatus(v):""}${v.rejectionReason?"<p>"+esc(v.rejectionReason)+"</p>":""}<div title="${esc(needs.join(", "))}">${badge(needs.length ? needs.length + " items missing" : "Complete", needs.length ? "warning" : "success")}<p>${esc(record(v).ar)}</p></div></div>
+ <div class="row wrap vd-actions">${reviewButtons(v,"vendor")}${action("View documents","vendorFiles",id,"file",true)}${msaAction(v,up)}${linkAction(v)}</div></div>` +
       (open
         ? kids
             .filter((k) => !path.includes(k))
@@ -345,8 +346,12 @@ ACT.vtManage=id=>{
  const v=ve(id),links=[...children(id)],pending=new Map()
  show('Sub-vendors of '+v.name,`<input type="hidden" name="legal" value="${esc(v.name)}"><section id="vt-edit"></section>`,()=>{
  if(!popup.querySelector('#vt-inline').hidden)return 'Add the company or cancel the link first.'
+ if(!vendorAdmin()&&!needsReview(v)){
+   S.data.vendors.push(...Array.from(pending.values(),x=>BillingReview.register('Vendor',x)));
+   BillingReview.change('Vendor',v,{children:links});return;
+ }
  v.children=links
- S.data.vendors.push(...pending.values())
+ S.data.vendors.push(...Array.from(pending.values(),v=>BillingReview.register('Vendor',v)))
  expanded.add(id)
  audit('Sub-vendors updated · '+v.name)
  },'Save sub-vendors')
@@ -374,6 +379,7 @@ ACT.changeDocument=key=>{
  if(!data[k]?.name)return 'Choose a file first.'
  let err=upload(data,[k],f)
  if(err)return err
+ if(!vendorAdmin()){BillingReview.change('Vendor',v,{paper:{...f,...data}});return}
  v.paper={...f,...data};audit(docNames[k]+' updated · '+v.name)
  },f[k]?'Replace file':'Upload file')
 }
@@ -387,7 +393,7 @@ ACT.insuranceMail=id=>{
 }
 window.vendorFilesSection=v=>{
  const f=record(v)
- const docs=Object.entries(docNames).map(([k,l])=>{
+ const docs=Object.entries(docNames).filter(([k])=>vendorAdmin()||k!=="remit").map(([k,l])=>{
  const insurance=k==='insurance',expired=insurance&&f.expires&&f.expires<TODAY
  return fileRow(l,f[k],insurance?[f.expires?'Valid through '+fmtD(f.expires):'',v.insuranceReminder?'Reminder sent '+fmtD(v.insuranceReminder):''].filter(Boolean).join(' · '):'',action(f[k]?'Replace':'Upload','changeDocument',v.id+'/'+k,'upload')+(insurance?action('Send reminder','insuranceMail',v.id,'mail'):''),expired?badge('Expired','danger'):null)
  }).join('')
@@ -446,7 +452,7 @@ ${
       form = box.closest("form");
     function draw() {
       const available = suppliers().filter(
-        (x) => !links.includes(x.id) && !reaches(x.id, v.id),
+        (x) => !needsReview(x) && !links.includes(x.id) && !reaches(x.id, v.id),
       );
       box.innerHTML = `<div class="vt-item"><b>Sub-vendors (${links.length})</b><small>Optional</small></div>
  ${links.map((k) => `<div class="vt-item linked"><span>${esc((ve(k) || pending.get(k)).name)}${pending.has(k) ? " · New" : ""}</span>${used(v.id, k) ? "<small>Used by a placement</small>" : `<button type="button" class="btn btn-sm" data-unlink="${k}">Unlink</button>`}</div>`).join("")}
@@ -542,7 +548,7 @@ ${
     if (!list?.length || !ve(list[0]) || ve(list[0]).direct) return "";
     return `<div class="vt-chain">${list
       .map((id, i) => {
-        let opts = children(id);
+        let opts = children(id).filter(key=>!needsReview(ve(key)));
         if (!opts.length) return "";
         return `<label>Sub-vendor under ${esc(ve(id).name)}<select data-chain="${i}"><option value="">Stop here · ${esc(ve(id).name)} employs the consultant</option>${opts.map((k) => `<option value="${k}" ${list[i + 1] === k ? "selected" : ""}>${esc(ve(k).name)}</option>`).join("")}</select></label>`;
       })
@@ -590,7 +596,7 @@ ${
  <details><summary>Tax & insurance</summary><p>Complete these documents before finishing onboarding.</p>
  <div class="vf-pair">${isSubVendor ? "" : input("tax", "Tax ID · last four digits", f.tax, "text", 'pattern="[0-9]{4}" maxlength="4" inputmode="numeric"')}${input("expires", "Insurance valid through", f.expires, "date", "")}</div>
  ${attachment("w9", "Signed W-9", f.w9)}${attachment("insurance", "Insurance certificate", f.insurance)}</details>
- <details><summary>Bank details ${direct ? "" : "(optional)"}</summary><p>${direct ? "Needed for direct payments." : "Only direct payees need bank instructions."}</p>${input("bank", "Bank name and last four digits", f.bank, "text", "")}${attachment("remit", "Payment instructions", f.remit)}</details>
+ ${vendorAdmin()||id==="new"?`<details><summary>Bank details ${direct ? "" : "(optional)"}</summary><p>${direct ? "Needed for direct payments." : "Only direct payees need bank instructions."}</p>${input("bank", "Bank name and last four digits", f.bank, "text", "")}${attachment("remit", "Payment instructions", f.remit)}</details>`:"<small>Bank instructions restricted to administrators</small>"}
  <small>Use sample data only. After saving, open View documents to add contracts.</small>`,
       (data) => {
         if (!popup.querySelector("#vt-inline").hidden)
@@ -615,8 +621,9 @@ ${
             : f,
         );
         if (err) return err;
+        if(!vendorAdmin()&&id!=="new"){data.bank=f.bank;data.remit=f.remit}
         if (isSubVendor) data.tax = data.federalTaxId.slice(-4);
-        Object.assign(v, {
+        const updated={
           name: data.legal,
           phone: isSubVendor ? data.phone : v.phone,
           paper: data,
@@ -625,22 +632,47 @@ ${
           contact: data.contact,
           contactEmail: data.ar,
           children: links,
-        });
-        S.data.vendors.push(...pending.values());
+        };
+        if(id!=='new'&&!vendorAdmin()&&!needsReview(v)){
+          S.data.vendors.push(...Array.from(pending.values(),x=>BillingReview.register('Vendor',x)));
+          BillingReview.change('Vendor',v,updated);return;
+        }
+        Object.assign(v,updated);
+        S.data.vendors.push(...Array.from(pending.values(),v=>BillingReview.register('Vendor',v)));
         if (id === "new") {
           v.directSupplier = true;
-          S.data.vendors.push(v);
+          S.data.vendors.push(BillingReview.register('Vendor',v));
         }
         expanded.add(v.id);
         audit(
           "Vendor saved · " + v.name + " · " + links.length + " sub-vendors",
         );
       },
-      id === "new" ? "Save vendor" : "Save changes",
+      vendorAdmin() ? (id==="new"?"Save vendor":"Save changes") : "Submit for review",
     );
     editLinks(v, links, pending);
     const form = popup.querySelector("form");
     form.className = "vendor-form";
+    if(id==="new"){
+      if(window.vendorDraft){
+        const draft=window.vendorDraft;delete window.vendorDraft;
+        for(const [k,val] of Object.entries(draft.fields)){
+          const input=form.elements.namedItem(k);
+          if(input&&input.type!=="file") input.value=val;
+        }
+        links.splice(0,links.length,...draft.links);
+        for(const [k,val] of draft.pending)pending.set(k,val);
+        editLinks(v,links,pending);
+      }
+      const save=document.createElement("button");
+      save.type="button";save.className="btn";save.textContent="Save draft";
+      save.onclick=()=>{
+        const fields=Object.fromEntries([...new FormData(form)].filter(([,v])=>typeof v==="string"));
+        BillingReview.draft('Vendor',{fields,links,pending:[...pending]});
+        popup.close();
+      };
+      form.querySelector('[type=submit]').before(save);
+    }
     form.addEventListener(
       "invalid",
       (e) => {
@@ -722,6 +754,10 @@ ${
         if (!data.annual) data.review = "";
         else if (!data.review || data.review <= data.start)
           return "Choose a review date after the effective date.";
+        if(!vendorAdmin()){
+          BillingReview.change(cl(v.id)?'Client':'Vendor',v,parent?{linkMSAs:{...v.linkMSAs,[parent]:data}}:{msa:data},'Contract');
+          return;
+        }
         if (parent) {
           v.linkMSAs ??= {};
           v.linkMSAs[parent] = data;
@@ -768,6 +804,7 @@ ${
         if (err) return err;
         if (!data.file || !data.po || (data.chain && !data.proof))
           return "Attach the signed order and evidence for any additional vendors.";
+        if(!vendorAdmin()){BillingReview.change('Placement',p,{vendorPath:path,contract:data},'Purchase order');return}
         p.vendorPath = path;
         p.contract = data;
         audit("Purchase order saved · " + id);
@@ -844,28 +881,32 @@ ${
       ["Outstanding balance",total(rows),plural(rows.length,"open invoice"),"neutral","calendar"],
       ["Upcoming reminders",upcoming.length,"Due by "+fmtDs(week),"info","mail"]
     ];
-    return `<div class="page">${pageHead("Client payments","Review outstanding invoices, manage reminders and record payments.",buttons("All invoices","go","#/invoices"))}
+    return `<div class="page receipts-page">${pageHead("Client payments","Manage reminders and submit receipts for independent verification.",buttons("All invoices","go","#/invoices"))}
       <section class="grid g-kpi">${stats.map(([l,v,s,t,i])=>`<div class="kpi" style="min-height:0"><span class="kpi-top"><span class="kpi-ic" style="background:var(--${t==='neutral'?'surface-3':t+'-bg'});color:var(--${t==='neutral'?'text-3':t})">${ic(i,16)}</span><span class="kpi-lbl">${l}</span></span><span class="kpi-val" style="font-size:24px">${v}</span><span class="kpi-sub">${s}</span></div>`).join('')}</section>
       <section class="card">
+      <div class="receipt-head">
+        <h2 class="card-title">Open invoices</h2>
+        <span role="status" class="receipt-count">${rows.length===all.length?all.length:rows.length+" of "+all.length}</span>
+        ${Object.values(f).some(Boolean)?buttons("Clear filters","clearReceipts"):""}
+      </div>
       <div class="toolbar receipt-tools">
-        ${field("q","search","Invoice, client or consultant")}
+        <label class="receipt-search">${ic("search",16)}${field("q","search","Invoice, client or consultant")}</label>
         ${pick("client","All clients",clients)}
         ${pick("state","All reminders",["On","Off","Stopped","Not set"].map(s=>[s,s]))}
         ${pick("due","All due dates",[["late","Overdue"],["soon","Today through "+fmtDs(week)],["later","After "+fmtDs(week)]])}
-        <details ${f.next||f.min?"open":""}><summary>More filters</summary>
+        <details ${f.next||f.min?"open":""}><summary class="btn btn-sm">${ic("filter",15)} More filters</summary>
           <label>Next reminder by ${field("next","date","Next reminder by")}</label>
           <label>Minimum balance ${field("min","number","Minimum balance",'min="0" step="0.01"')}</label>
         </details>
-        ${buttons("Clear filters","clearReceipts")}
       </div>
-      <div class="receipt-count" role="status">${rows.length} of ${all.length} open invoices</div>
-      <div style="overflow:auto"><table class="receipt-grid" aria-label="Client payments and reminders">
-      <thead><tr><th>Invoice</th><th>Client / Consultant</th><th>Due date</th><th class="right">Balance</th><th>Next reminder</th><th class="right">Actions</th></tr></thead>
+      <div class="receipt-scroll" tabindex="0" role="region" aria-label="Open invoices"><table class="receipt-grid" aria-label="Client payments and reminders">
+      <thead><tr><th>Invoice</th><th>Client / consultant</th><th>Due date</th><th class="right">Balance</th><th>Next reminder</th><th class="right">Actions</th></tr></thead>
       <tbody>${rows.map(({i,client,consultant,amount,state,next})=>`<tr>
-        <td>${esc(invNo(i))}</td><td><b>${esc(client)}</b><br>${esc(consultant)}</td>
+        <td><button type="button" class="receipt-link" data-act="openInv" data-a="${esc(i.id)}">${esc(invNo(i))}</button></td><td class="receipt-client"><strong>${esc(client)}</strong><span>${esc(consultant)}</span></td>
         <td>${fmtD(i.due)} ${i.due<TODAY?badge("Overdue","danger"):""}</td>
-        <td class="right">${money(amount)}</td><td>${next?fmtD(next):state==="On"?"No upcoming dates":scheduleLabel(i)}</td>
-        <td><div class="actions">${buttons("Reminders","openSchedule",i.id)}${buttons("Record payment","openPayment",i.id,true)}</div></td>
+        <td class="right receipt-balance">${money(amount)}</td><td class="receipt-next">${next?fmtD(next):state==="On"?"No upcoming dates":scheduleLabel(i)}</td>
+        <td><div class="actions">${btn("Reminders",{act:"openSchedule",a:i.id,cls:"btn-sm receipt-remind",icon:"bell",aria:"Manage reminders for "+invNo(i)})}
+          ${btn(BillingReview.pending("Receipt",i.id)?"In review":"Submit payment",{disabled:!!BillingReview.pending("Receipt",i.id),act:"openPayment",a:i.id,cls:"btn-sm receipt-record",aria:"Submit payment for "+invNo(i)})}</div></td>
       </tr>`).join("") || `<tr><td colspan="6">${all.length?"No matches. Clear filters to see all open invoices.":"No outstanding invoices."}</td></tr>`}</tbody></table></div></section></div>`;
   };
 
@@ -880,7 +921,7 @@ ${
   VIEWS.plans = () =>
     view(
       "Payment schedule",
-      "Choose a date for a vendor payout. Record it after payment. The demo never moves money.",
+      "Request approval before scheduling a payout. Payments are simulated.",
       payable()
         .map(({ i, p }) =>
           row(
@@ -889,13 +930,13 @@ ${
             i.plan
               ? money(i.plan.amount) + " on " + fmtD(i.plan.date)
               : "No date selected",
-            buttons(
+            !BillingReview.payoutApproved(i)?BillingReview.vendorActions(i,p):buttons(
               i.plan ? "Reschedule" : "Schedule",
               "v2Plan",
               i.id,
               !i.plan,
             ) +
-              (i.plan
+              (i.plan&&vendorAdmin()
                 ? buttons("Cancel", "v2Cancel", i.id) +
                   buttons("Record payment", "openPayout", i.id)
                 : ""),
@@ -915,6 +956,7 @@ ${
       },
     );
   ACT.v2Plan = (id) => {
+    if(!BillingReview.payoutApproved(iv(id)))return toast("Request payout approval first.","warning");
     let i = iv(id),
       p = payoutInfo(i);
     if (!canPerm("payments"))
@@ -927,10 +969,11 @@ ${
           return "Enter the reason this payment will be late.";
         if (+data.amount > payoutInfo(i).remaining)
           return "Check the remaining balance.";
+        if(!vendorAdmin()){BillingReview.submit('Schedule',i.id,invNo(i),data);return}
         i.plan = data;
         audit("Payment scheduled · " + invNo(i) + " · " + fmtD(data.date));
       },
-      "Save schedule",
+      vendorAdmin()?"Save schedule":"Request schedule",
     );
   };
   VIEWS.emails = () =>
@@ -972,8 +1015,8 @@ ${
     view(
       "Activity",
       "Recent billing changes and notifications.",
-      (S.data.financeHistory || []).map((x) => row(x, "", "", "")).join("") +
-        S.data.notifications
+      (vendorAdmin()?S.data.financeHistory || []:BillingReview.visible().flatMap(r=>r.history.map(h=>[h.date,r.label,h.state,h.by].join(" ? ")))).map((x) => row(x, "", "", "")).join("") +
+        BillingReview.notifications()
           .map((n) =>
             row(
               n.text,

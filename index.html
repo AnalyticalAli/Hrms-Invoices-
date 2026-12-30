@@ -2423,7 +2423,7 @@ function invNoParts(c, invDate, seq, gseq){
 function invNo(i){ return invNoParts(cl(i.client), i.invDate, i.seq, globalSeq(i)); }
 function nextSeq(clientId, invDate){ const m = invDate.slice(0,7); return 1 + S.data.invoices.filter(x=>x.client===clientId && x.invDate.slice(0,7)===m).reduce((mx,x)=>Math.max(mx,x.seq),0); }
 
-const WF = { draft:['Draft','neutral'], awaiting:['Awaiting verification','pending'], correction:['Returned / Rejected','danger'], verified:['Verified','info'], sent:['Sent','success'] };
+const WF = { cancelled:['Cancelled','neutral'], draft:['Draft','neutral'], awaiting:['Awaiting verification','pending'], correction:['Returned / Rejected','danger'], verified:['Verified','info'], sent:['Sent','success'] };
 const PS_TONE = { 'Not Paid':'neutral', 'Partially Paid':'pending', 'Paid':'success' };
 const APPR_TONE = { 'Awaiting Approval':'pending', 'Approved':'success', 'Rejected':'danger' };
 /* Client approval is tracked per invoice and is independent of verification (WF status) and client payment. */
@@ -2489,12 +2489,13 @@ function checks(i){
 function verifyLabel(i){ const k = checks(i); if(k.blocking) return [plural(k.blocking,'blocking issue'),'danger']; if(k.warnings) return [plural(k.warnings,'warning'),'warning']; return ['All checks passed','success']; }
 
 function nextAction(i){
+  if(i.status==='cancelled')return {label:'View',act:'openInv',icon:'eye'};
   if(i.status==='draft') return { label:'Submit for verification', act:'submitVer', icon:'shield' };
   if(i.status==='awaiting') return { label:'Review', act:'openAudit', icon:'shield' };
   if(i.status==='correction') return { label:'Fix & resubmit', act:'openAudit', icon:'edit' };
   if(i.status==='verified') return { label:'Send', act:'openEmail', icon:'send', primary:true };
   if(i.status==='sent' && balance(i)>0 && !(i.payments||[]).length && !scheduleOf(i)) return { label:'Set reminders', act:'openSchedule', icon:'clock', primary:true };
-  if(balance(i)>0) return { label:'Record payment', act:'openPayment', icon:'inn' };
+  if(balance(i)>0) return { label:'Submit payment', act:'openPayment', icon:'inn' };
   if(canThankPay(i) && canPerm('send')) return { label:'Send thank you', act:'openPayThanks', icon:'mail', primary:true };
   return { label:'View', act:'openInv', icon:'eye' };
 }
@@ -2717,6 +2718,7 @@ function runSchedules(){
 /* Vendor payout is tracked separately from client payment; client payment never completes a vendor payout.
    i.payout holds the cumulative paid amount (partial payouts allowed) plus a history list. */
 function payoutInfo(i){
+  if(i.status==='cancelled')return null;
   const p = pl(i.placement), v = vendorOf(p);
   if(!v || v.direct) return null;
   const rec = i.payout && i.payout.paid ? i.payout : null;
@@ -2745,6 +2747,11 @@ const poMoney = v => v==null ? 'Pay rate missing' : money(v);
 
 function plIssues(p){
   const a = [];
+  const person=consOf(p);
+  if(p.reviewState && p.reviewState!=='active') a.push('Placement approval');
+  if(person && needsReview(person)) a.push('Consultant approval');
+  if(cl(p.client) && needsReview(cl(p.client))) a.push('Client approval');
+  if([person?.vendor,...(p.vendorPath||[])].some(id=>ve(id)&&needsReview(ve(id)))) a.push('Vendor approval');
   if(!p.bill) a.push('Bill rate'); if(!(+p.pay>0)) a.push('Pay rate'); if(!p.tsFormat) a.push('Timesheet format'); if(!p.entity) a.push('Invoice template'); if(!p.start||!p.end) a.push('Start and end dates');
   const c = cl(p.client); if(!c) a.push('Client'); else if(!c.recipients.some(r=>r.email)) a.push('Client invoice recipient'); else if(c.po==='required' && !c.poNumber) a.push('Client PO number');
   return a;
@@ -2873,7 +2880,7 @@ function C(){
   if(_c) return _c;
   const I = S.data.invoices, sent = I.filter(i=>i.status==='sent');
   const g = gaps();
-  const payouts = I.map(i=>({ i, p:payoutInfo(i) })).filter(x=>x.p);
+  const payouts = I.filter(i=>i.status!=='cancelled').map(i=>({ i, p:payoutInfo(i) })).filter(x=>x.p);
   _c = {
     draft:I.filter(i=>i.status==='draft').length,
     awaiting:I.filter(i=>i.status==='awaiting').length,
@@ -3001,6 +3008,7 @@ function invoiceMetrics(compact=false){
     `<a href="#/${url}"><div>${icon?ic(icon,34):''}<span><strong>${value}</strong>${title}</span></div><small>${detail}</small>${compact?'':'<footer>View more →</footer>'}</a>`).join('')}</div>`;
 }
 function vReports(){
+  if(!vendorAdmin()) return BillingReview.hrReport();
   const invoices=S.data.invoices;
   return `<div class="page invoice-report">
     ${pageHead('Invoice reports','Review invoice activity and outstanding balances.')}
@@ -3054,7 +3062,7 @@ const NAV_SECTIONS = [
   ]},
   { id:'finance', title:'FINANCE', items:[
     { l:'Invoicing', i:'receipt', nest:'invoicing', children:[
-      ['overview','Overview','grid'],['batch','Billing','receipt'],['receipts','Payments','out'],['clients','Directory','building'],['templates','Settings','layout']
+      ['overview','Overview','grid'],['reviews','Approvals','shield'],['batch','Billing','receipt'],['receipts','Payments','out'],['clients','Directory','building'],['templates','Settings','layout']
     ]}
   ]},
   { id:'employee', title:'EMPLOYEE', items:[
@@ -3152,7 +3160,7 @@ function renderSide(){
 function renderTop(){
   const m = META[ROUTE.path] || ['Invoicing',''];
   const title = ROUTE.path==='module' ? (ROUTE.params.name||'Module') : (ROUTE.path==='client' ? cl(ROUTE.params.id)?.name || 'Client' : m[1] || m[0]);
-  const unread = S.data.notifications.filter(n=>n.unread).length;
+  const unread = BillingReview.notifications().filter(n=>n.unread).length;
   const sep = '<span class="sep hide-sm" aria-hidden="true">/</span>';
   const crumbMid = ROUTE.path==='module'
     ? `<span class="hide-sm">HRMS</span>`
@@ -3174,7 +3182,7 @@ function renderTop(){
     <div class="rel" data-pop="1">
       <button type="button" class="icon-btn" data-act="toggleNotif" aria-label="Notifications, ${unread} unread" aria-expanded="${S.ui.notif}" aria-haspopup="dialog">${ic('bell',18)}${unread?'<span class="dot"></span>':''}</button>
       ${S.ui.notif ? `<div class="pop" role="dialog" aria-label="Notifications"><div class="pop-head"><span class="strong">Invoice notifications</span><a data-act="readAll" role="button" tabindex="0" class="small medium">Mark all as read</a></div>
-        <div style="max-height:380px;overflow-y:auto">${S.data.notifications.slice(0,10).map(n=>`<button type="button" class="notif" data-act="notifGo" data-a="${n.id}"><span class="ndot" style="background:${n.unread?'var(--brand)':'var(--shark-300)'}"></span><span class="col gap4" style="min-width:0"><span style="font-size:13.5px">${esc(n.text)}</span><span class="xs muted">${fmtD(n.date)}${n.unread?' · Unread':''}</span></span></button>`).join('')}</div>
+        <div style="max-height:380px;overflow-y:auto">${BillingReview.notifications().slice(0,10).map(n=>`<button type="button" class="notif" data-act="notifGo" data-a="${n.id}"><span class="ndot" style="background:${n.unread?'var(--brand)':'var(--shark-300)'}"></span><span class="col gap4" style="min-width:0"><span style="font-size:13.5px">${esc(n.text)}</span><span class="xs muted">${fmtD(n.date)}${n.unread?' · Unread':''}</span></span></button>`).join('')}</div>
         <div class="xs muted" style="padding:10px 16px">Notifications are simulated. In production they would also reach the responsible HR/Admin users.</div></div>` : ''}
     </div>
     ${acctHTML()}`;
@@ -3560,11 +3568,12 @@ function invoiceTable(list, o={}){
   const close = useDt ? DT.wrapClose() : '</table></div>';
   return `${open}<thead>${headRow()}</thead><tbody>${list.map(i=>`<tr class="clickable ${!o.noSel&&!o.compact&&sel[i.id]?'selected':''}" data-row="openInv" data-id="${i.id}" tabindex="0" aria-label="Invoice ${esc(invNo(i))}">${rowCells(i)}</tr>`).join('')}</tbody>${close}`;
 }
-function invEditable(i){ return ['draft','awaiting','correction'].includes(i.status); }
+function invEditable(i){ return ['draft','correction'].includes(i.status); }
 function invMenu(i){
   const sent = i.status==='sent';
   return [
     { label:'View details & timeline', icon:'eye', act:'openInv', a:i.id },
+    ...(sent&&!i.payments.length?[{label:'Request cancellation',icon:'ban',act:'askCancellation',a:i.id}]:[]),
     { label:'Edit invoice…', icon:'edit', act:'openEditInvoice', a:i.id, disabled:!invEditable(i), tip: invEditable(i)?'':'Financial fields lock after verification. Use verification fixes before then.' },
     { label:'Preview invoice + timesheet proof', icon:'file', act:'openPreview', a:i.id },
     { label:'Verification details', icon:'shield', act:'openAudit', a:i.id },
@@ -3572,7 +3581,7 @@ function invMenu(i){
     { label: sent ? 'Resend invoice' : 'Send invoice', icon:'send', act:'openEmail', a:i.id, disabled: !(i.status==='verified'||sent) || !canPerm('send'), tip: !canPerm('send')?'Send permission disabled for this role':(!(i.status==='verified'||sent)?'Available after verification':'') },
     { label:'Payment reminders…', icon:'clock', act:'openSchedule', a:i.id, disabled: !sent, tip: sent ? scheduleLabel(i) : 'Available after the invoice is sent' },
     ...(scheduleOf(i) && sent && !(i.payments||[]).length && balance(i)>0 ? [{ label: scheduleOf(i).status==='active' ? 'Stop reminders' : 'Turn reminders on', icon: scheduleOf(i).status==='active' ? 'ban' : 'clock', act:'toggleSchedule', a:i.id }] : []),
-    { label:'Record client payment', icon:'inn', act:'openPayment', a:i.id, disabled: !(sent && balance(i)>0) || !canPerm('payments'), tip: !canPerm('payments')?'Payment recording disabled for this role':(!sent?'Available after the invoice is sent':'') },
+    { label:'Submit client payment', icon:'inn', act:'openPayment', a:i.id, disabled: !(sent && balance(i)>0) || !canPerm('payments'), tip: !canPerm('payments')?'Payment recording disabled for this role':(!sent?'Available after the invoice is sent':'') },
     { label: payThanksSent(i) ? 'Resend payment thank you…' : 'Send payment thank you…', icon:'mail', act:'openPayThanks', a:i.id, disabled: payStatus(i)!=='Paid' || !canPerm('send'), tip: !canPerm('send')?'Send permission disabled for this role':(payStatus(i)!=='Paid'?'Available after the invoice is paid in full':'') },
     { label:'Record client approval response…', icon:'checkCircle', act:'openApproval', a:i.id, disabled: !sent, tip: !sent?'Available after the invoice is sent':'' },
     '-', { head:'Exception' },
@@ -3966,17 +3975,18 @@ function vVendor(){
   if(q) list = list.filter(({i,p})=>[p.vendor.name, consOf(pl(i.placement)).name, invNo(i)].join(' ').toLowerCase().includes(q));
   list.sort((a,b)=>a.p.due.localeCompare(b.p.due));
   const tot = s => sum(c.payouts.filter(x=>x.p.status===s), x=>x.p.remaining||0);
-  return `<div class="page">
-    ${pageHead('Vendor payments','Outgoing payments to sub-vendors (the consultant’s employer). Tracked separately from client payments — a client payment never marks a vendor as paid.', btn('Client payments',{act:'go',a:'#/invoices?quick=unpaid',icon:'inn'}))}
+  return `<div class="page payouts-page">
+    ${pageHead('Vendor payments','Track vendor payouts, approval decisions and confirmations.', btn('Client payments',{act:'go',a:'#/receipts',icon:'inn'}))}
     ${flowStrip('vendor')}
     <section class="grid g-kpi">
       ${[['Overdue payouts',money0(tot('Overdue')),`${plural(c.payOver,'payout')} past due`,'danger','alertCircle'],['Due in the next 7 days',money0(tot('Due soon')),plural(c.payDue,'payout'),'warning','clock'],['Scheduled',money0(tot('Scheduled')),'Due later','neutral','calendar'],['Confirmations pending',c.confirmPending,'Paid but vendor not yet notified','info','mail']]
         .map(([l,v,s,t,i])=>`<div class="kpi" style="min-height:0"><span class="kpi-top"><span class="kpi-ic" style="background:var(--${t==='neutral'?'surface-3':t+'-bg'});color:var(--${t==='neutral'?'text-3':t})">${ic(i,16)}</span><span class="kpi-lbl">${l}</span></span><span class="kpi-val" style="font-size:24px">${v}</span><span class="kpi-sub">${s}</span></div>`).join('')}
     </section>
     <section class="card">
-      <div class="card-head" style="padding-bottom:12px"><h2 class="card-title">Payouts</h2><span class="grow"></span></div>
-      <div class="toolbar"><label class="search">${ic('search',16)}<input type="search" id="vp-q" data-model="ui.vp.q" data-live="input" value="${esc(f.q||'')}" placeholder="Vendor, consultant, invoice #" aria-label="Search payouts"></label>${seg('Payout status','ui.vp.tab',[{v:'open',l:'Open',c:c.payouts.filter(x=>x.p.status!=='Paid').length},{v:'paid',l:'Paid',c:c.payouts.filter(x=>x.p.status==='Paid').length},{v:'all',l:'All',c:c.payouts.length}],f.tab)}</div>
-      ${window.DT?`<div style="padding:0 20px">${DT.toolbar('vendor-payouts')}</div>`:''}
+      <div class="card-head" style="padding-bottom:12px"><h2 class="card-title">Payouts</h2><span class="receipt-count" role="status">${list.length}</span><span class="grow"></span></div>
+      <div class="payout-tools"><label class="search">${ic('search',16)}<input type="search" id="vp-q" data-model="ui.vp.q" data-live="input" value="${esc(f.q||'')}" placeholder="Vendor, consultant, invoice #" aria-label="Search payouts"></label>${seg('Payout status','ui.vp.tab',[{v:'open',l:'Open',c:c.payouts.filter(x=>x.p.status!=='Paid').length},{v:'paid',l:'Paid',c:c.payouts.filter(x=>x.p.status==='Paid').length},{v:'all',l:'All',c:c.payouts.length}],f.tab)}
+      ${window.DT?`${DT.toolbar('vendor-payouts',{customOnly:true})}`:''}
+      </div>
       ${list.length?(function(){
         const tid='vendor-payouts', useDt=window.DT&&DT.configs[tid];
         const row=({i,p})=>{ const P=pl(i.placement);
@@ -3984,12 +3994,12 @@ function vVendor(){
             vendor:`<span class="medium nowrap">${esc(p.vendor.name)}</span>`,
             consultant:`<span class="small">${esc(consOf(P).name)}</span>`,
             period:`<span class="small nowrap">${esc(pe(i.period).label)}</span>`,
-            invoice:`<a data-act="openInv" data-a="${i.id}" class="medium">${esc(invNo(i))}</a>`,
+            invoice:`<button type="button" data-act="openInv" data-a="${i.id}" class="receipt-link">${esc(invNo(i))}</button>`,
             invStatus:wfBadge(i),
-            due:`<span class="small">${fmtD(p.due)}</span>${p.status==='Overdue'?`<div class="xs" style="color:var(--danger);font-weight:600">${p.late} d late</div>`:''}`,
+            due:`<span class="small">${fmtD(p.due)}</span>${p.status==='Overdue'?`<div class="xs" style="color:var(--danger);font-weight:600">${p.late} ${p.late===1?"day":"days"} late</div>`:''}`,
             payable:`${p.payMissing&&!p.rec?'<span class="diff">Pay rate missing</span>':money(p.amount)}${p.partial?`<div class="xs muted">${money(p.paid)} paid · ${money(p.remaining)} left</div>`:''}`,
-            clientPay:i.status==='sent'?badge(payStatus(i)==='Paid'?'Client Payment Received':'Client: '+payStatus(i),PS_TONE[payStatus(i)]):'<span class="xs muted">Invoice not sent</span>',
-            vendorPay:`<span class="col gap4">${p.partial||!p.rec?badge(i.vendorDecision?.status||"Pending approval",i.vendorDecision?.status==="Approved"?"success":i.vendorDecision?"danger":"warning"):""}${badge(p.vps==='Paid'?'Vendor Payout Completed':p.vps==='Confirmation Pending'?'Vendor Payment Confirmation Pending':p.vps,PO_TONE[p.vps])}${p.status!=='Paid'?badge(p.status,PO_TONE[p.status],'nodot'):''}</span>`,
+            clientPay:i.status==='sent'?badge(payStatus(i),PS_TONE[payStatus(i)]):'<span class="xs muted">Invoice not sent</span>',
+            vendorPay:`<span class="col gap4 payout-state">${p.partial||!p.rec?badge(BillingReview.pending('Payout',i.id)?'Pending approval':i.vendorDecision?.status||'Not requested',i.vendorDecision?.status==="Approved"?"success":i.vendorDecision?"danger":"warning"):""}<span class="xs muted">${esc(p.vps)}${p.status==="Scheduled" || p.status==="Due soon" ? " / "+p.status : ""}</span></span>`,
             payDate:`<span class="small">${p.rec?fmtD(p.rec.paid):'—'}</span>`,
             confirmStatus:p.rec?(p.confirm?badge('Sent','success'):badge('Pending','warning')):'—',
             confirmDate:`<span class="small">${p.confirm?fmtD(p.confirm):'—'}</span>`,
@@ -3998,7 +4008,7 @@ function vVendor(){
           if(!useDt) return Object.values(cells).map((h,idx)=>`<td${idx===6?' class="num tnum medium"':''}>${h}</td>`).join('');
           return DT.resolve(tid).layout.order.map(id=>DT.resolve(tid).layout.visible[id]===false?'':`<td data-col="${id}"${id==='payable'?' class="num tnum medium"':''}>${cells[id]||''}</td>`).join('');
         };
-        const heads=useDt?DT.th(tid,'vendor','Sub-vendor')+DT.th(tid,'consultant','Consultant')+DT.th(tid,'period','Billing period')+DT.th(tid,'invoice','Invoice number')+DT.th(tid,'invStatus','Invoice status')+DT.th(tid,'due','Payout due date')+DT.th(tid,'payable','Payable','num')+DT.th(tid,'clientPay','Client payment status')+DT.th(tid,'vendorPay','Vendor payment status')+DT.th(tid,'payDate','Payment date')+DT.th(tid,'confirmStatus','Confirmation status')+DT.th(tid,'confirmDate','Confirmation date')+DT.th(tid,'actions','Action','right')
+        const heads=useDt?DT.th(tid,'vendor','Sub-vendor')+DT.th(tid,'consultant','Consultant')+DT.th(tid,'period','Billing period')+DT.th(tid,'invoice','Invoice')+DT.th(tid,'invStatus','Status')+DT.th(tid,'due','Due date')+DT.th(tid,'payable','Payable','num')+DT.th(tid,'clientPay','Client payment')+DT.th(tid,'vendorPay','Vendor payment')+DT.th(tid,'payDate','Payment date')+DT.th(tid,'confirmStatus','Confirmation')+DT.th(tid,'confirmDate','Confirmation date')+DT.th(tid,'actions','Actions','right')
           :'<th>Sub-vendor</th><th>Consultant</th><th>Billing period</th><th>Invoice number</th><th>Invoice status</th><th>Payout due date</th><th class="num">Payable</th><th>Client payment status</th><th>Vendor payment status</th><th>Payment date</th><th>Confirmation status</th><th>Confirmation date</th><th class="right">Action</th>';
         return `${useDt?DT.wrapOpen(tid,'tbl-inv'):'<div class="tbl-wrap"><table class="tbl tbl-inv" style="min-width:1500px">'}${`<thead><tr>${heads}</tr></thead><tbody>${list.map(x=>`<tr>${row(x)}</tr>`).join('')}</tbody>`}${useDt?DT.wrapClose():'</table></div>'}`;
       })() : emptyState(f.tab==='open'?'No open payouts':'No payouts match','Payouts are created when a sub-vendor’s timesheet is invoiced.','', 'neutral')}
@@ -4102,8 +4112,8 @@ function vConsultants(){
       employer:`<span class="small cell-trunc" title="${esc(v.direct?'Direct':(v.name||''))}">${v.direct?'<span class="muted">Direct</span>':esc(v.name)}</span>`,
       placements: P.length?`<div class="col gap4">${P.map(p=>`<a class="small cell-trunc" data-act="openPlacement" data-a="${p.id}" title="${esc(cl(p.client).name)} (${esc(p.id)})">${esc(cl(p.client).name)} <span class="muted">(${esc(p.id)})</span></a>`).join('')}</div>`:'<span class="faint">None</span>',
       readiness: !active.length?'<span class="xs muted">No active placement</span>':bad.length?badge(plural(bad.length,'placement')+' incomplete','danger'):badge('Ready','success'),
-      status: c.status==='active'?badge('Active','success'):badge('Inactive','neutral'),
-      actions:`<div class="actions">${btn('View',{act:'openConsultant',a:c.id,cls:'btn-xs'})}${rowMenu('c-'+c.id,[{label:'Edit contact details',icon:'edit',act:'openConsultant',a:c.id},{label:'Open placement',icon:'link',act:'openPlacement',a:(P[0]||{}).id,disabled:!P.length},'-',{label:c.status==='active'?'Deactivate…':'Reactivate',icon:c.status==='active'?'ban':'undo',act:'toggleConsultant',a:c.id,danger:c.status==='active'}])}</div>`
+      status: clientStatus(c)+(c.rejectionReason?'<div class="xs muted">'+esc(c.rejectionReason)+'</div>':''),
+      actions:`<div class="actions">${needsReview(c)?reviewButtons(c,'consultant'):''}${btn('View',{act:'openConsultant',a:c.id,cls:'btn-xs'})}${needsReview(c)?'':rowMenu('c-'+c.id,[{label:'Edit contact details',icon:'edit',act:'openConsultant',a:c.id},{label:'Open placement',icon:'link',act:'openPlacement',a:(P[0]||{}).id,disabled:!P.length},'-',{label:c.status==='active'?'Deactivate…':'Reactivate',icon:c.status==='active'?'ban':'undo',act:'toggleConsultant',a:c.id,danger:c.status==='active'}])}</div>`
     };
     if(!useDt) return Object.values(cells).map(h=>`<td>${h}</td>`).join('');
     return DT.resolve(tid).layout.order.map(id => DT.resolve(tid).layout.visible[id]===false?'':`<td data-col="${id}">${cells[id]||''}</td>`).join('');
@@ -4113,7 +4123,7 @@ function vConsultants(){
     ${flowStrip('setup')}
     ${pageHead('Consultants','People and their employer. Rates, templates and client assignments are managed on each placement so they are defined once.', btn('Onboard consultant',{act:'openOnboard',cls:'btn-primary',icon:'userPlus'}))}
     ${alertBox('info','link',`<span>Bill rate, pay rate, invoice template and timesheet format belong to the <a data-act="go" data-a="#/placements">placement</a>, because one consultant can have different terms on different engagements.</span>`)}
-    <section class="card"><div class="toolbar" style="padding-top:16px"><label class="search">${ic('search',16)}<input type="search" id="cons-q" data-model="ui.cons.q" data-live="input" value="${esc(f.q)}" placeholder="Name, email or employer" aria-label="Search consultants"></label>${seg('Status','ui.cons.status',[{v:'active',l:'Active',c:S.data.consultants.filter(c=>c.status==='active').length},{v:'inactive',l:'Inactive',c:S.data.consultants.filter(c=>c.status==='inactive').length},{v:'all',l:'All'}],f.status)}</div>
+    <section class="card"><div class="toolbar" style="padding-top:16px"><label class="search">${ic('search',16)}<input type="search" id="cons-q" data-model="ui.cons.q" data-live="input" value="${esc(f.q)}" placeholder="Name, email or employer" aria-label="Search consultants"></label>${seg('Status','ui.cons.status',[{v:'pending',l:'Pending approval',c:S.data.consultants.filter(c=>c.status==='pending').length},{v:'rejected',l:'Rejected',c:S.data.consultants.filter(c=>c.status==='rejected').length},{v:'active',l:'Active',c:S.data.consultants.filter(c=>c.status==='active').length},{v:'inactive',l:'Inactive',c:S.data.consultants.filter(c=>c.status==='inactive').length},{v:'all',l:'All'}],f.status)}</div>
     ${useDt?`<div style="padding:0 20px">${DT.toolbar(tid)}</div>`:''}
     ${list.length?`${useDt?DT.wrapOpen(tid):'<div class="tbl-wrap"><table class="tbl" style="min-width:1180px">'}${`<thead><tr>${useDt?DT.th(tid,'name','Consultant name')+DT.th(tid,'email','Email')+DT.th(tid,'phone','Phone')+DT.th(tid,'employer','Employer')+DT.th(tid,'placements','Placements')+DT.th(tid,'readiness','Billing readiness')+DT.th(tid,'status','Status')+DT.th(tid,'actions','Actions','right'):'<th>Consultant name</th><th>Email</th><th>Phone</th><th>Employer</th><th>Placements</th><th>Billing readiness</th><th>Status</th><th class="right">Actions</th>'}</tr></thead><tbody>${list.map(c=>`<tr class="clickable" data-row="openConsultant" data-id="${c.id}" tabindex="0">${row(c)}</tr>`).join('')}</tbody>`}${useDt?DT.wrapClose():'</table></div>'}`:emptyState('No consultants match','Try a different status or search term.','', 'neutral')}</section></div>`;
 }
@@ -4412,6 +4422,7 @@ function loadTB(){
   }catch(e){ /* keep defaults */ }
 }
 function canPerm(key){
+  if(window.BillingReview && !vendorAdmin())return ['create','payments','send'].includes(key);
   if(TB.role==='Super Admin') return true;
   return !!TB.perms[key];
 }
@@ -4498,7 +4509,7 @@ function tbDesignerBody(t, locked){
  if(TB.tab==='permissions') body=`<div><h2 class="card-title">Roles & permissions</h2><p class="card-sub">Separate template editing from invoice creation, sending and payment tracking.</p><div class="tb-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:16px"><section class="tb-card"><h3>Preview as role</h3><p>Switch the simulated role to validate access. This is not connected to real user accounts.</p>${tbField('Current role','role',TB.role,'select',tbSelectOptions(['Super Admin','HR'],TB.role))}<div class="tb-notice" style="margin-top:10px">${TB.role==='Super Admin'?'Super Admin can manage templates and permissions in this prototype.':'HR access is controlled by the toggles below.'}</div></section><section class="tb-card"><h3>HR permission controls</h3>${[['customize','Create / customize templates'],['create','Create invoices'],['select','Select approved templates'],['send','Send invoices manually'],['payments','Record / update payments']].map(([k,l])=>`<div class="tb-perm-row"><span>${l}</span><input class="tb-switch" type="checkbox" data-tbperm="${k}" ${TB.perms[k]?'checked':''} ${TB.role!=='Super Admin'?'disabled':''} aria-label="${l}"></div>`).join('')}${TB.role==='Super Admin'?tbButton('Save permissions','save-permissions','btn btn-primary'):''}<p style="margin-top:12px">Only Super Admin can change these controls. When HR lacks customization access, the editor is read-only/blocked while permitted invoice creation remains available.</p></section></div><section class="tb-card" style="margin-top:16px"><h3>Permission outcome</h3><ul class="small" style="padding-left:20px;line-height:1.9"><li>${TB.perms.customize?'HR may customize templates when authorized.':'HR cannot create, edit, rename, archive or publish templates.'}</li><li>${TB.perms.create?'HR may create invoices.':'HR cannot create invoices.'}</li><li>${TB.perms.select?'HR may select published templates assigned to their entity/client/placement.':'HR cannot change template selection.'}</li><li>${TB.perms.send?'Manual invoice sending permission is enabled.':'Manual invoice sending is restricted.'}</li><li>${TB.perms.payments?'Manual payment recording permission is enabled.':'Manual payment recording is restricted.'}</li></ul></section></div>`;
  return `<div class="page tb-wrap"><div class="page-head"><div class="col gap4"><div class="row wrap" style="gap:10px"><h1 class="h1">Invoice templates</h1>${sampleTag()}</div><p class="sub">Build, assign and govern reusable invoice layouts with role-based access.</p></div><div class="tb-toolbar"><label for="tb-role-quick" class="tb-muted">Preview as</label><select id="tb-role-quick" class="select" style="width:auto" data-tbfield="role">${tbSelectOptions(['Super Admin','HR'],TB.role)}</select></div></div><div class="tabs tb-tabs" role="tablist" aria-label="Template sections">${tabs.map(([id,label])=>`<button type="button" role="tab" aria-selected="${TB.tab===id}" data-act="tbAction" data-a="tab:${id}">${label}</button>`).join('')}</div>${TB.role==='HR'&&!TB.perms.create?'<div class="tb-notice tb-danger">Invoice creation is disabled for HR. Contact Super Admin to request access.</div>':''}${TB.role==='HR'&&!TB.perms.select?'<div class="tb-notice tb-danger">Template selection is disabled for HR. Only assigned defaults can be used.</div>':''}<div style="margin-top:8px">${body}</div></div>`;
 }
-function vTemplates(){return tbPage()}
+function vTemplates(){return vendorAdmin()?tbPage():BillingReview.templates()}
 
 /* Placement payment terms: inherit the client, or override with Net 15/30/45/60. Does not write back to the client. */
 function termsBlock(f, c, model, tried, id){
@@ -4876,7 +4887,7 @@ function dClient(d){
       ${agreementField(f,"poFile","Upload PO (Purchase Order)")}
     </fieldset>
   </div>
-  <div class="drawer-foot">${btn('Cancel',{act:'closeDrawer'})}<span class="grow"></span>${btn(isNew?'Add client':'Save changes',{act:'saveClient',cls:'btn-primary',icon:'check'})}</div>`;
+  <div class="drawer-foot">${btn('Cancel',{act:'closeDrawer'})}<span class="grow"></span>${isNew?btn('Save draft',{act:'saveDirectoryDraft',a:'Client'}):''}${btn(!vendorAdmin()?'Submit for review':isNew?'Add client':'Save changes',{act:'saveClient',cls:'btn-primary',icon:'check'})}</div>`;
 }
 
 /* 10.3 Consultant drawer (person-level) */
@@ -4901,7 +4912,7 @@ function dConsultant(d){
         </div>
         <div class="vm-kv vm-kv-stack">
           <label for="cd-p">Phone</label><div>${inp('cd-p','ui.drawer.f.phone',f.phone,{live:'input',ph:'Optional'})}</div>
-          <label for="cd-v">Employed by</label><div>${sel('cd-v','ui.drawer.f.vendor',f.vendor,S.data.vendors.map(x=>[x.id,x.name]))}</div>
+          <label for="cd-v">Employed by</label><div>${sel('cd-v','ui.drawer.f.vendor',f.vendor,S.data.vendors.filter(x=>!needsReview(x)).map(x=>[x.id,x.name]))}</div>
         </div>
       </div>`
     : `<div class="vm-cols">
@@ -4933,7 +4944,7 @@ function dConsultant(d){
     <div class="grow">
       <h2 id="dr-title">${esc(c.name)}</h2>
       <div class="pm-sub">Consultant ID ${esc(c.id)}${first?` · Active since ${fmtD(first)}`:''}</div>
-      <div class="pm-status">${c.status==='active'?badge('Active','success'):badge('Inactive','neutral')}</div>
+      <div class="pm-status">${clientStatus(c)} ${reviewButtons(c,"consultant")}</div>
     </div>
     <button type="button" class="kebab" data-act="closeDrawer" aria-label="Close ${esc(c.name)}">${ic('x',18,2)}</button>
   </div>
@@ -5275,7 +5286,7 @@ function mAudit(m){
         : alertBox('info','undo',`<b>${esc(no)} was resubmitted.</b><span>It is back in the queue as Awaiting verification.</span>`)}</div>
       <div class="modal-foot">${btn('Close',{act:'closeModal'})}<span class="grow"></span>${nextI?btn('Next in queue: '+invNo(nextI),{act:'openAudit',a:nextI.id,iconR:'arrowR'}):''}${m.done==='approved'?btn('Send invoice now',{act:'openEmail',a:i.id,cls:'btn-primary',icon:'send'}):btn('Review now',{act:'openAudit',a:i.id,cls:'btn-primary'})}</div>`;
   }
-  const editable = ['awaiting','correction','draft'].includes(i.status);
+  const editable = i.status==='correction'||(i.status==='awaiting'&&vendorAdmin()&&BillingReview.pending('Invoice',i.id)?.by!==BillingReview.me().name);
   const blk = k.list.filter(x=>x.kind==='mismatch'||x.kind==='missing'), wrn = k.list.filter(x=>x.kind==='warn'), pas = k.list.filter(x=>x.kind==='pass');
   const needRemark = wrn.length>0, remErr = m.f.tried && ((m.f.tried==='approve' && needRemark) || m.f.tried==='return') && !(m.f.remark||'').trim();
   const chk = (x, fix) => `<div class="chk ${x.kind}"><span class="c-ic">${ic(x.kind==='pass'?'checkCircle':x.kind==='warn'?'alert':'xCircle',17,2)}</span><div class="grow"><div class="row wrap" style="gap:8px"><span class="chk-t">${esc(x.title)}</span>${x.kind==='missing'?badge('Missing information','danger','nodot'):x.kind==='mismatch'?badge('Mismatch','danger','nodot'):''}</div><div class="chk-s">${esc(x.detail)}</div>${fix&&editable?fixHTML(x,i,m):''}</div></div>`;
@@ -5460,7 +5471,7 @@ function mPayment(m){
   const dateErr = t && !f.date ? 'Enter the date received.' : f.date>TODAY ? 'The received date cannot be in the future.' : '';
   const after = r2(bal-(amt>0?amt:0)), partial = amt>0 && !amtErr && after>0.004, full = amt>0 && !amtErr && after<=0.004;
   const reasonErr = t && partial && !f.reason ? 'Select a reason for the partial payment.' : t && partial && f.reason==='Other' && !(f.reasonText||'').trim() ? 'Describe the reason.' : '';
-  return `${head('Record client payment', `${esc(invNo(i))} · ${esc(c.name)}`, `<div class="row" style="margin-right:6px">${badge('Incoming','info')}</div>`)}
+  return `${head('Submit client payment', `${esc(invNo(i))} · ${esc(c.name)}`, `<div class="row" style="margin-right:6px">${badge('Incoming','info')}</div>`)}
   <div class="modal-body">
     ${formLegend()}
     <div class="box soft"><div class="sumline"><span class="muted">Invoice total</span><span class="tnum">${money(invTotal(i))}</span></div><div class="sumline"><span class="muted">Already received (${i.payments.length})</span><span class="tnum">${money(paidAmt(i))}</span></div><div class="sumline total"><span>Open balance</span><span class="tnum">${money(bal)}</span></div><div class="xs muted" style="margin-top:6px">Due ${fmtD(i.due)}${overdueDays(i)?` · <b style="color:var(--danger)">${overdueDays(i)} days overdue</b>`:''}</div></div>
@@ -5475,10 +5486,10 @@ function mPayment(m){
     ${partial?`<div class="form-grid">${field('Reason for partial payment', sel('pm-rsn','ui.modal.f.reason',f.reason,[['','Select a reason…'],'Client disputed hours','Deduction or short payment','Installment agreed','Remittance in transit','Other'],{err:reasonErr&&!f.reason}), { for:'pm-rsn', req:true, err: !f.reason?reasonErr:'' })}
       ${field(f.reason==='Other'?'Describe the reason':'Details', inp('pm-rt','ui.modal.f.reasonText',f.reasonText,{ph:'e.g. 56 hours under client manager review',err:f.reason==='Other'&&reasonErr}), { for:'pm-rt', req:f.reason==='Other', err: f.reason==='Other'?reasonErr:'' })}</div>`:''}
     ${field('Payment notes', ta('pm-note','ui.modal.f.note',f.note,{ph:'Optional notes about remittance or deductions',rows:2}), { for:'pm-note' })}
-    ${full?`<label class="check"><input type="checkbox" data-model="ui.modal.f.thanks" ${f.thanks&&canPerm('send')?'checked':''} ${canPerm('send')?'':'disabled'}>Email a thank-you that this payment is complete</label>`:''}
-    <span class="xs muted">Recording a payment stops reminders. Vendor payout is separate.</span>
+    <label class="small">Payment proof (preview available until refresh)<input type="file" id="review-proof" accept=".pdf,.jpg,.png"></label>
+    <span class="xs muted">The balance and reminders update after an administrator confirms receipt.</span>
   </div>
-  <div class="modal-foot"><span class="grow"></span>${btn('Cancel',{act:'closeModal'})}${btn('Save payment',{act:'savePayment',cls:'btn-primary',icon:'check'})}</div>`;
+  <div class="modal-foot"><span class="grow"></span>${btn('Cancel',{act:'closeModal'})}${btn('Submit for review',{act:'savePayment',cls:'btn-primary',icon:'check'})}</div>`;
 }
 
 /* 10.8 Record vendor payout — outgoing */
@@ -5547,7 +5558,7 @@ function mOnboard(m){
       ${field('Phone', inp('ob-p','ui.modal.f.phone',f.phone,{ph:'+1 555 0100'}), { for:'ob-p' })}
     </div></fieldset>
     <fieldset class="fieldset"><legend>2 · Vendor and employer</legend>
-      ${field('Direct vendor', sel('ob-v','ui.modal.f.vendor',f.vendor,[...S.data.vendors.map(x=>[x.id,x.name]),['other','Other employer…']]), { for:'ob-v', help:'Select the company APT IT pays, then choose any sub-vendors.' })}
+      ${field('Direct vendor', sel('ob-v','ui.modal.f.vendor',f.vendor,[...S.data.vendors.filter(x=>!needsReview(x)).map(x=>[x.id,x.name]),['other','Other employer…']]), { for:'ob-v', help:'Select the company APT IT pays, then choose any sub-vendors.' })}
       ${window.chainFields(f)}
       ${f.vendor==='other'?`<div class="form-grid">${field('Employer name', inp('ob-vn','ui.modal.f.vOtherName',f.vOtherName,{err:t&&!f.vOtherName}), { for:'ob-vn', req:true, err:t&&!f.vOtherName?'Enter the employer name.':'' })}${field('Employer invoice email', inp('ob-ve','ui.modal.f.vOtherEmail',f.vOtherEmail,{type:'email'}), { for:'ob-ve' })}</div>`
         : v && !v.direct ? `<div class="box soft">${kv([['Contact person',esc(v.contact||'—')],['Contact person email',esc(v.contactEmail||'—')],['Contact number',esc(v.phone||'—')],['Invoice recipient',esc(v.invoiceEmail||'—')],['Payout terms','Net '+v.terms],['Contact this employer?',v.contactPref==='no'?badge('No — do not contact','warning','nodot'):badge('Yes','success','nodot')]])}<div style="margin-top:8px">${btn('Edit employer',{act:'openEmployer',a:v.id,cls:'btn-xs',icon:'edit'})}</div></div>` : ''}
@@ -5601,7 +5612,7 @@ function mOnboard(m){
     </div></fieldset>
     ${alertBox(billMissing.length?'warning':'success', billMissing.length?'alert':'checkCircle', billMissing.length?`<b>Will be saved as “Setup incomplete”.</b><span>Missing before invoicing: ${esc(billMissing.join(', '))}. You can complete these on the placement later.</span>`:'<b>Ready for billing after save.</b><span>All billing prerequisites are complete.</span>')}
   </div>
-  <div class="modal-foot"><span class="grow"></span>${btn('Cancel',{act:'closeModal'})}${btn('Onboard consultant',{act:'saveOnboard',cls:'btn-primary',icon:'userPlus'})}</div>`;
+  <div class="modal-foot"><span class="grow"></span>${btn('Cancel',{act:'closeModal'})}${btn('Save draft',{act:'saveDirectoryDraft',a:'Consultant'})}${btn(vendorAdmin()?'Onboard consultant':'Submit for review',{act:'saveOnboard',cls:'btn-primary',icon:'userPlus'})}</div>`;
 }
 
 /* 10.11 Invoice preview (simulated PDF) */
@@ -6196,6 +6207,7 @@ function render(){
   if(RENDER_AGAIN){ RENDER_AGAIN = false; setTimeout(render, 0); }
 }
 function renderNow(){
+  window.BillingReview?.setup();
   _c = null;
   const sentN = runSchedules();
   const ae = document.activeElement, fid = ae && ae.id; let selr = null, fkey = null;
@@ -6207,7 +6219,7 @@ function renderNow(){
   renderSide(); renderTop();
   document.getElementById('view').classList.toggle('finance-view', ['overview','client','clients','consultants','placements','calendars','batch','verify','invoices','templates','vendor','vendordocs','timesheets','reports'].includes(ROUTE.path));
   document.getElementById('view').innerHTML = (VIEWS[ROUTE.path]||vOverview)();
-  window.financeTabs?.(); renderOverlay(); applySideMode(); positionMenu(); positionVdDrop(); kokonutAfter(); vmPad();
+  window.financeTabs?.(); renderOverlay(); window.BillingReview?.after(); applySideMode(); positionMenu(); positionVdDrop(); kokonutAfter(); vmPad();
   Object.entries(scrolls).forEach(([id,t])=>{ const el = document.getElementById(id); if(el) el.scrollTop = t; });
   Object.entries(horizontal).forEach(([id,x])=>{ const el = document.getElementById(id); if(el) el.scrollLeft = x; });
   if(S.ui._drawerScroll!=null){ const el = document.getElementById('drawer-body'); if(el) el.scrollTop = S.ui._drawerScroll; S.ui._drawerScroll = null; }
@@ -6241,7 +6253,7 @@ function toast(msg, tone='success', action){
   setTimeout(()=>el.remove(), action ? 8000 : 5200);
 }
 function notify(text, tone='info', goTo='#/overview'){ S.data.notifications.unshift({ id:uid('N'), date:TODAY, text, tone, unread:true, go:goTo }); }
-function log(i, text){ i.log.push({ at:TODAY, who:'Ganesh', text }); }
+function log(i, text){ i.log.push({ at:TODAY, who:protoPerson().name, text }); }
 let CONFIRM_FN = null;
 /* The enter animation hides the popup for a moment, which drops focus to <body>. Put it back once visible. */
 function focusPopup(box){
@@ -6323,7 +6335,7 @@ ACT.toggleSide = () => { if(window.innerWidth>=700) S.ui.sideUser = S.ui.sideUse
 ACT.toggleGroup = id => { if(sideMode()==='rail') return; S.ui.groupsClosed[id] = !S.ui.groupsClosed[id]; render(); };
 ACT.toggleNest = id => { if(sideMode()==='rail') return; S.ui.nestsOpen = S.ui.nestsOpen || {}; S.ui.nestsOpen[id] = !S.ui.nestsOpen[id]; render(); };
 ACT.toggleNotif = () => { S.ui.notif = !S.ui.notif; S.ui.menu = null; render(); };
-ACT.readAll = () => { S.data.notifications.forEach(n=>n.unread=false); render(); };
+ACT.readAll = () => { BillingReview.notifications().forEach(n=>n.unread=false); render(); };
 ACT.notifGo = id => { const n = S.data.notifications.find(x=>x.id===id); n.unread = false; S.ui.notif = false; go(n.go); };
 ACT.toast = msg => toast(msg,'info');
 ACT.setModel = (path, val) => {
@@ -6422,6 +6434,7 @@ ACT.vmSave = () => {
   const d = S.ui.drawer; if(!d || d.type!=='vendor' || !d.edit) return;
   const v = ve(d.id), f = d.f, email = (f.email||'').trim(); f.tried = true;
   if(!EMAIL_RE.test(email)){ render(); toast('Enter a valid vendor email.','danger'); return; }
+  if(!vendorAdmin())return BillingReview.change('Vendor',v,{invoiceEmail:email,terms:+f.terms||30});
   Object.assign(v, { invoiceEmail:email, terms:+f.terms||30 }); if(!v.email) v.email = email;
   d.edit = false; f.tried = false; save(); toast(`${v.name} saved — invoices go to ${email} on Net ${v.terms}.`,'success'); render();
 };
@@ -6462,38 +6475,13 @@ ACT.openPayThanks = id => ACT.openEmail(id, 'thanks');
 ACT.openPayment = id => { if(!canPerm('payments')){ toast('Recording payments is disabled for this role.','warning'); return; } const i = iv(id); if(i.status==='sent'&&balance(i)<=0)return toast('This invoice is already paid.','info'); if(i.status!=='sent'){ toast('Payments can be recorded after the invoice is sent.','info'); return; } openModal({ type:'payment', id, f:{ amount:balance(i).toFixed(2), date:TODAY, method:'ACH transfer', ref:'', note:'', reason:'', reasonText:'', thanks:true, tried:false } }); };
 
 function vendorAdmin(){
-  return (S.settings.payroll?.actor || 'u-ganesh') === 'u-ganesh';
+  return window.BillingReview?.admin() ?? true;
 }
-function vendorDecisionControls(i,p){
-  const state = i.vendorDecision?.status;
-  const review = status => btn(status==='Approved'?'Approve':'Reject',{
-    act:'reviewVendorPayment',a:i.id,b:status,cls:'btn-xs',disabled:state===status,
-    aria:(status==='Approved'?'Approve ':'Reject ')+invNo(i)
-  });
-  return '<div style="display:grid;gap:5px;justify-items:end">'+
-    (vendorAdmin()?'<div class="row gap4">'+review('Approved')+review('Rejected')+'</div>':'')+
-    btn(p.partial?'Record remaining':'Record payment',{act:'openPayout',a:i.id,cls:'btn-xs btn-primary',disabled:state==='Rejected',title:state==='Rejected'?'Admin approval required':''})+'</div>';
-}
+function vendorDecisionControls(i,p){return BillingReview.vendorActions(i,p)}
 function vendorBlocked(i){
-  if(i.vendorDecision?.status!=='Rejected') return false;
-  toast('An admin must approve this rejected payment before recording it.','warning');
-  return true;
+  if(vendorAdmin()&&BillingReview.payoutApproved(i))return false;
+  toast('An administrator must approve the payout before recording it.','warning');return true;
 }
-ACT.reviewVendorPayment = (id,status) => {
-  const i=iv(id);
-  if(!vendorAdmin() || !i || !['Approved','Rejected'].includes(status)) return;
-  const p=payoutInfo(i);
-  if(p.remaining<=0 && !p.payMissing) return;
-  const reject=status==='Rejected', action=reject?'Reject':'Approve';
-  confirmBox(action+' vendor payment?',p.vendor.name+' ? '+invNo(i)+' ? '+(p.payMissing?'Pay rate missing':money(p.remaining))+
-    (reject?' ? Recording will be blocked until approved.':' ? Record the payment separately.'),
-    action,reject?'danger':'primary',()=>{
-      if(!vendorAdmin()) return;
-      i.vendorDecision={status,by:protoPerson().name,date:TODAY};
-      log(i,'Vendor payment '+status.toLowerCase()+' by '+i.vendorDecision.by);
-      save();
-    });
-};
 ACT.openPayout = id => { if(vendorBlocked(iv(id))) return; const i = iv(id), p = payoutInfo(i); if(!p.payMissing && p.remaining<=0)return toast('This payout is already settled.','info'); const left = p.payMissing ? '' : (p.remaining>0 ? p.remaining : p.expected).toFixed(2); openModal({ type:'payout', id, f:{ amount:left, date:TODAY, method:'ACH transfer', ref:'', confirm:p.contactable, lateReason:i.lateTsReason||'', tried:false } }); };
 ACT.openOverride = id => { const i = iv(id); openModal({ type:'override', id, f:{ entity:i.entity==='TS'?'AP':'TS', reason:'', tried:false } }); };
 ACT.openOnboard = () => openModal({ type:'onboard', f:{ termsOn:false, termsDays:'', name:'', email:'', phone:'', vendor:'V0', vOtherName:'', vOtherEmail:'', client:'', implementationManager:'', title:'', start:'', end:'', bill:'', ot:'', pay:'', placementType:'recurring', workLocation:'', scheduledStart:'', scheduledEnd:'', billRateUnit:'hourly', payRateUnit:'hourly', currency:'USD', rateEffectiveDate:'', perDiemAmount:'', perDiemType:'', overhead:'', invoiceFrequency:'', timesheetCycle:'', billingStartDate:'', poNumber:'', poExpiryDate:'', taxTerms:'', rateApprovalStatus:'pending', timesheetApprovalRequired:'yes', overtimeHolidayRules:'', reimbursableExpenseRules:'', clientInvoiceInstructions:'', contractReference:'', entity:'TS', tsFormat:'', tsOther:'', tried:false } });
@@ -6594,6 +6582,7 @@ ACT.generate = mode => {
   if(!canPerm('select')){ /* selection locked — force placement defaults */ Object.keys(S.ui.batch.tmpl||{}).forEach(k=>{ const p=pl(k); if(p) S.ui.batch.tmpl[k]=p.entity; }); }
   const b = S.ui.batch, pls = selPls(); S.ui.form.tryGenerate = true;
   const prepared = pls.map(p=>({ p, d:draftFor(p), st:reviewStats(p.id) }));
+  if(pls.some(p=>plIssues(p).length || cl(p.client).status!=='active'))return toast('Resolve placement and directory checks before invoicing.','warning');
   if(!window.checkV2Batch(prepared)) return;
   if(prepared.some(({p})=>!(+p.pay>0))){ toast(PAY_ERR,'danger'); render(); return; }
   if(prepared.some(({d})=> (d.client.po==='required' && !d.po) || (+d.adj && !d.adjNote))){ toast('Fix the highlighted fields before generating.','danger'); render(); return; }
@@ -6610,7 +6599,7 @@ ACT.generate = mode => {
     if(st.edits) log(i, `${plural(st.edits,'timesheet row')} edited during review — ${i.editNote}`);
     if(d.terms.source==='placement') log(i, `Payment terms ${d.terms.text} taken from the placement override (client default is ${termsText(d.client)})`);
     if(mode!=='draft') log(i, 'Submitted for verification');
-    S.data.invoices.push(i); ids.push(i.id);
+    S.data.invoices.push(i); if(mode!=='draft') BillingReview.invoice(i); ids.push(i.id);
   });
   S.data.batches.push({ id:bId, ids, date:TODAY });
   notify(`Batch ${bId}: ${plural(ids.length,'invoice')} ${mode==='draft'?'saved as draft':'created and waiting for verification'}. ${C().gapCount} billing gaps remain.`, 'info', '#/verify');
@@ -6620,28 +6609,30 @@ ACT.generate = mode => {
 };
 
 /* Verification */
-ACT.submitVer = id => { const i = iv(id); i.status = 'awaiting'; log(i,'Submitted for verification'); toast(`${invNo(i)} submitted for verification`); render(); };
+ACT.submitVer = id => { const i = iv(id);if(i.status!=='draft')return; i.status = 'awaiting'; BillingReview.invoice(i); log(i,'Submitted for verification'); toast(`${invNo(i)} submitted for verification`); render(); };
 ACT.fixHours = id => { const i = iv(id), was = i.hours; i.hours = i.tsHours; log(i, `Billable hours corrected from ${was} h to ${i.hours} h (timesheet value)`); toast('Billable hours now match the timesheet'); render(); };
 ACT.fixHoursCustom = id => { const i = iv(id), m = S.ui.modal, v = +m.f.hours; if(!(v>=0) || m.f.hours===''||m.f.hours==null){ toast('Enter a valid number of hours','danger'); return; } const was = i.hours; i.hours = v; log(i, `Billable hours changed from ${was} h to ${v} h`); toast(v===+i.tsHours?'Billable hours now match the timesheet':'Billable hours updated — still differs from the timesheet', v===+i.tsHours?'success':'info'); render(); };
 ACT.fixPO = (id, val) => { const i = iv(id), v = (val || S.ui.modal.f.po || '').trim(); if(!v){ toast('Enter a PO number','danger'); return; } i.po = v; log(i, 'PO number added: '+v); toast('PO number saved'); render(); };
 ACT.fixRate = id => { const i = iv(id), p = pl(i.placement); log(i, `Rate corrected from ${money(i.rate)} to ${money(p.bill)}`); i.rate = p.bill; toast('Rate updated to the placement bill rate'); render(); };
 ACT.approve = id => {
+  if(!BillingReview.decisionAllowed(iv(id)))return;
   const m = S.ui.modal, i = iv(id), k = checks(i); if(k.blocking) return;
   if(k.warnings && !(m.f.remark||'').trim()){ m.f.tried = 'approve'; render(); const el = document.getElementById('au-rem'); if(el) el.focus(); return; }
-  i.status = 'verified'; i.dates.ver = TODAY; i.correction = null;
+  BillingReview.finishInvoice(i,'Approved',m.f.remark); i.status = 'verified'; i.dates.ver = TODAY; i.correction = null;
   log(i, 'Verified'+((m.f.remark||'').trim()?' — remark: '+m.f.remark.trim():' — all checks passed'));
   notify(`${invNo(i)} verified — ready to send.`, 'info', '#/invoices?quick=ready');
   m.done = 'approved'; toast(`${invNo(i)} marked as Verified`); render();
 };
 ACT.returnInv = id => {
+  if(!BillingReview.decisionAllowed(iv(id)))return;
   const m = S.ui.modal, i = iv(id);
   if(!(m.f.remark||'').trim()){ m.f.tried = 'return'; render(); const el = document.getElementById('au-rem'); if(el) el.focus(); return; }
   confirmBox('Return for correction?', `${esc(invNo(i))} moves to <b>Needs correction</b> and cannot be sent until it is fixed and resubmitted. Your remark is recorded in the audit log.`, 'Return invoice', 'danger', () => {
-    i.status = 'correction'; i.correction = { date:TODAY, by:'Ganesh', reason:m.f.remark.trim() }; i.dates.ver = null; log(i, 'Returned for correction — '+m.f.remark.trim());
+    BillingReview.finishInvoice(i,'Rejected',m.f.remark); i.status = 'correction'; i.correction = { date:TODAY, by:protoPerson().name, reason:m.f.remark.trim() }; i.dates.ver = null; log(i, 'Returned for correction — '+m.f.remark.trim());
     S.ui.modal = null; toast(`${invNo(i)} returned for correction`,'info');
   });
 };
-ACT.resubmit = id => { const i = iv(id); if(checks(i).blocking) return; i.status = 'awaiting'; log(i, 'Corrected and resubmitted for verification'); S.ui.modal.f = { remark:'', hours:null, po:'' }; toast(`${invNo(i)} resubmitted — you can approve it now`); render(); };
+ACT.resubmit = id => { const i = iv(id);if(i.status!=='correction')return; if(checks(i).blocking) return; i.status = 'awaiting'; BillingReview.invoice(i); log(i, 'Corrected and resubmitted for verification'); S.ui.modal.f = { remark:'', hours:null, po:'' }; toast(`${invNo(i)} resubmitted — awaiting independent review`); render(); };
 
 /* Sending */
 ACT.sendEmail = () => {
@@ -6700,17 +6691,9 @@ ACT.savePayment = () => {
   const bad = paymentError(f,bal) || !(amt>0) || amt>bal+0.004 || !f.date || f.date>TODAY || (partial && (!f.reason || (f.reason==='Other' && !(f.reasonText||'').trim())));
   if(bad){ render(); toast('Check the highlighted fields.','danger'); return; }
   const reason = partial ? (f.reason==='Other' ? f.reasonText.trim() : f.reason + ((f.reasonText||'').trim()?' — '+f.reasonText.trim():'')) : '';
-  i.payments.push({ id:uid('PM'), amount:amt, date:f.date, method:f.method, ref:f.ref, note:f.note, reason, recorded:TODAY, by:'Ganesh' });
-  const st = payStatus(i);
-  log(i, `Client payment recorded: ${money(amt)} received ${fmtD(f.date)} via ${f.method}${f.ref?' ('+f.ref+')':''} — status ${st}`);
-  if(i.schedule && i.schedule.status!=='stopped'){ i.schedule.status = 'stopped'; i.schedule.reason = 'payment'; }
-  if(st==='Partially Paid') notify(`Partial payment on ${invNo(i)}. Reminders stopped. ${money(balance(i))} still open.`, 'warning', '#/invoices?inv='+i.id);
-  else notify(`${invNo(i)} paid in full. Reminders stopped.`, 'info', '#/invoices?inv='+i.id);
-  const wantThanks = st==='Paid' && !!f.thanks && canPerm('send');
-  S.ui.modal = null; S.ui._restore = S.ui._opener;
-  if(wantThanks){ ACT.openPayThanks(i.id); toast(`${invNo(i)} paid in full. Review the thank-you before sending.`); return; }
-  toast(`${invNo(i)}: ${st} · balance ${money(balance(i))}`, 'success', st==='Paid' && canPerm('send') ? { label:'Send thank you', fn:()=>ACT.openPayThanks(i.id) } : S.ui.drawer?null:{ label:'View invoice', fn:()=>ACT.openInv(i.id) });
-  render();
+  if(i.status!=='sent')return;
+  return BillingReview.submit('Receipt',i.id,invNo(i),{amount:amt,split:partial,date:f.date,method:f.method,ref:f.ref,note:f.note,reason,proof:f.proof||''},{balance:bal});
+
 };
 ACT.savePayout = () => { if(vendorBlocked(iv(S.ui.modal.id))) return;
   const m = S.ui.modal, f = m.f, i = iv(m.id), po = payoutInfo(i); f.tried = true;
@@ -6737,7 +6720,7 @@ ACT.applyOverride = () => {
     i.override = { from:i.entity, to:f.entity, reason:f.reason.trim(), date:TODAY }; log(i, `Template overridden ${ENTITIES[i.entity].short} → ${ENTITIES[f.entity].short}: ${f.reason.trim()}`); i.entity = f.entity;
     i.templateSnap = tbSnapForEntity(f.entity); i.templateId = i.templateSnap.templateId; i.templateVersion = i.templateSnap.version;
     log(i, `Template snapshot refreshed to ${i.templateSnap.templateName} v${i.templateSnap.version}`);
-    if(i.status==='verified'){ i.status = 'awaiting'; i.dates.ver = null; }
+    if(i.status==='verified'){ i.status = 'awaiting'; i.dates.ver = null; BillingReview.invoice(i); }
     S.ui.modal = null; toast('Template override applied'+(i.status==='awaiting'?' — invoice needs re-verification':''),'info');
   });
 };
@@ -6895,26 +6878,28 @@ ACT.saveClient = () => {
   const rec = f.recipients.filter(r=>(r.email||'').trim()).map(r=>({ email:r.email.trim(), label:(r.label||'').trim(), name:(r.name||'').trim(), role:r.primary?'to':(r.role||''), primary:!!r.primary })); if(!rec.some(r=>r.primary)){ rec[0].primary = true; rec[0].role = 'to'; }
   const data = { msaFile:f.msaFile, poFile:f.poFile, name:f.name.trim(), address:f.address, prefix:f.prefix, terms: f.terms==='other' ? +f.termsOther : +f.terms, termsOther:'', po:f.po, poNumber:f.po==='none'?'':f.poNumber, recipients:rec, contact:f.contact };
   let c;
-  if(d.id==='new'){ c = Object.assign({ id:'C'+(S.data.clients.length+1), status:'active', rule:null, createdAt:TODAY }, data); S.data.clients.push(c); }
+  if(d.id==='new'){ c = Object.assign({ id:'C'+(S.data.clients.length+1), status:'pending', submittedBy:protoPerson().name,submittedOn:TODAY, rule:null, createdAt:TODAY }, data); S.data.clients.push(c); BillingReview.register('Client',c); }
   else c = cl(d.id);
+  if(d.id!=='new'&&!vendorAdmin()&&!needsReview(c)) return BillingReview.change('Client',c,data);
   const oldMsa = c.msaFile, oldPo = c.poFile; if(d.id!=='new') Object.assign(c, data);
   /* The MSA shown here, on the client page and in Agreements is one record. */
   if(f.msaFile && (d.id==='new' || f.msaFile!==oldMsa)) c.msa = Object.assign({ other:'APT IT' }, c.msa, { file:financeFiles.add(f.msaFile) }); else if(!f.msaFile && !f.msaFileDoc && c.msa) c.msa.file = '';
   if(f.poFile && (d.id==='new' || f.poFile!==oldPo)) c.poDoc = financeFiles.add(f.poFile); else if(!f.poFile && !f.poFileDoc) c.poDoc = '';
   touchClient(c); S.ui.drawer = null;
-  if(d.id==='new'){ go('#/client?id='+c.id); toast(`${c.name} added. Next, set up billing.`); }
+  if(d.id==='new'){ go('#/client?id='+c.id); toast(vendorAdmin()?`${c.name} is active.`:`${c.name} submitted for approval.`); }
   else { toast(`${c.name} saved`); render(); }
 };
 ACT.saveConsultant = () => {
   const d = S.ui.drawer; if(!d || d.type!=='consultant' || !d.edit) return;
   const c = co(d.id), f = d.f, email = (f.email||'').trim(); f.tried = true;
   if(!f.name.trim() || (email && !EMAIL_RE.test(email))){ render(); toast('Check the highlighted fields.','danger'); return; }
+  if(!vendorAdmin()&&!needsReview(c)) return BillingReview.change('Consultant',c,{name:f.name.trim(),email,phone:f.phone.trim(),vendor:f.vendor});
   const moved = f.vendor!==c.vendor ? ve(f.vendor) : null;
   Object.assign(c, { name:f.name.trim(), email, phone:(f.phone||'').trim(), vendor:f.vendor });
   d.edit = false; f.tried = false; save();
   toast(`${c.name} updated${moved?` — now employed by ${moved.name}`:''}.`,'success'); render();
 };
-ACT.toggleConsultant = id => { const c = co(id); if(c.status==='active') confirmBox(`Deactivate ${esc(c.name)}?`, 'The consultant is hidden from active lists. Existing invoices and placements are kept.', 'Deactivate', 'danger', ()=>{ c.status = 'inactive'; toast(`${c.name} deactivated`,'info'); }); else { c.status = 'active'; toast(`${c.name} reactivated`); render(); } };
+ACT.toggleConsultant = id => { const c = co(id); if(needsReview(c)) return; if(c.status==='active') confirmBox(`Deactivate ${esc(c.name)}?`, 'The consultant is hidden from active lists. Existing invoices and placements are kept.', 'Deactivate', 'danger', ()=>{ c.status = 'inactive'; toast(`${c.name} deactivated`,'info'); }); else { c.status = 'active'; toast(`${c.name} reactivated`); render(); } };
 ACT.savePlacement = () => {
   const d = S.ui.drawer, f = d.f, p = pl(d.id); f.tried = true;
   if(!f.start || !f.end || f.end<=f.start){ render(); toast('Check the placement dates.','danger'); return; }
@@ -6926,7 +6911,12 @@ ACT.savePlacement = () => {
   if(!hasInv && f.client && cl(f.client) && f.client!==p.client) p.client = f.client;
   /* Existing invoices keep the terms they were created with — snapshot before the override changes. */
   S.data.invoices.filter(x=>x.placement===p.id && !x.terms).forEach(x=>{ const t0 = effTerms(p); x.terms = t0.text; x.termsDays = t0.days; x.termsSource = t0.source; });
-  Object.assign(p, { termsOverride:f.termsOn?+f.termsDays:null, title:f.title, implementationManager:f.implementationManager||'', start:f.start, end:f.end, bill:+f.bill||null, ot:+f.ot||0, pay:+f.pay||null, entity:f.entity, tsFormat:f.tsFormat, placementType:f.placementType||'recurring', location:f.location||'', actualStart:f.actualStart||f.start, actualEnd:f.actualEnd||'', billUnit:f.billUnit||'hourly', payUnit:f.payUnit||'hourly', currency:f.currency||'USD', rateEffective:f.rateEffective||f.start, perDiem:+f.perDiem||0, perDiemType:f.perDiemType||'daily', overhead:+f.overhead||0, invoiceFrequency:f.invoiceFrequency||cl(p.client).rule?.type, timesheetCycle:f.timesheetCycle||cl(p.client).rule?.type, billingStart:f.billingStart||f.start, poFile:f.poFile, poNumber:f.poNumber||'', poExpiry:f.poExpiry||'', taxTerms:f.taxTerms||'', rateApproval:f.rateApproval||'pending', tsApproval:f.tsApproval||'required', overtimeRules:f.overtimeRules||'', expenseRules:f.expenseRules||'', invoiceInstructions:f.invoiceInstructions||'', contractRef:f.contractRef||'', documents:f.documents||'' });
+  const updates={ termsOverride:f.termsOn?+f.termsDays:null, title:f.title, implementationManager:f.implementationManager||'', start:f.start, end:f.end, bill:+f.bill||null, ot:+f.ot||0, pay:+f.pay||null, entity:f.entity, tsFormat:f.tsFormat, placementType:f.placementType||'recurring', location:f.location||'', actualStart:f.actualStart||f.start, actualEnd:f.actualEnd||'', billUnit:f.billUnit||'hourly', payUnit:f.payUnit||'hourly', currency:f.currency||'USD', rateEffective:f.rateEffective||f.start, perDiem:+f.perDiem||0, perDiemType:f.perDiemType||'daily', overhead:+f.overhead||0, invoiceFrequency:f.invoiceFrequency||cl(p.client).rule?.type, timesheetCycle:f.timesheetCycle||cl(p.client).rule?.type, billingStart:f.billingStart||f.start, poFile:f.poFile, poNumber:f.poNumber||'', poExpiry:f.poExpiry||'', taxTerms:f.taxTerms||'', rateApproval:f.rateApproval||'pending', tsApproval:f.tsApproval||'required', overtimeRules:f.overtimeRules||'', expenseRules:f.expenseRules||'', invoiceInstructions:f.invoiceInstructions||'', contractRef:f.contractRef||'', documents:f.documents||'' };
+  if(!vendorAdmin() && !['pending','rejected'].includes(p.reviewState)){
+    updates.client=p.client;p.client=fromClient;
+    return BillingReview.change('Placement',p,updates);
+  }
+  Object.assign(p,updates);
   const iss = plIssues(p); S.ui.drawer = d.prev || null;
   const moved = p.client!==fromClient ? ` Client changed from ${cl(fromClient).name} to ${cl(p.client).name}.` : '';
   toast(iss.length ? `${p.id} saved — still missing ${iss.join(', ').toLowerCase()}.${moved}` : `${p.id} saved — billable${rateChanged?'. New rate applies to future invoices.':''}${moved?'.'+moved:''}`, iss.length?'info':'success'); render();
@@ -6936,6 +6926,8 @@ ACT.saveMove = () => {
   const m = S.ui.modal, f = m.f, p = pl(m.id); f.tried = true;
   if(!cl(f.client) || f.client===p.client || !f.date || f.date<=moveMinDate(p) || !(+f.bill>0)){ render(); toast('Complete the required fields marked *.','danger'); return; }
   const from = cl(p.client), to = cl(f.client);
+  if(to.status!=='active')return toast('Choose an approved client.','warning');
+  if(!vendorAdmin())return BillingReview.submit('Transfer',p.id,consOf(p).name,{...f});
   const id = 'PL-'+(100+S.data.placements.length+1);
   const end = p.end>f.date ? p.end : addDays(f.date,180);
   S.data.placements.push(Object.assign({}, p, { id, client:to.id, implementationManager:f.manager||'', start:f.date, end, bill:+f.bill, title:f.title||p.title, termsOverride:null, actualStart:f.date, actualEnd:'', rateEffective:f.date, billingStart:f.date, invoiceFrequency:to.rule?.type, timesheetCycle:to.rule?.type, poNumber:'', poExpiry:'', invoiceInstructions:'', contractRef:'', documents:'' }));
@@ -6948,14 +6940,17 @@ ACT.saveMove = () => {
 ACT.saveOnboard = () => {
   const m = S.ui.modal, f = m.f; f.tried = true;
   if(!f.name.trim() || !f.client || !f.start || !f.end || f.end<=f.start || (f.vendor==='other' && !f.vOtherName.trim()) || !(+f.pay>0) || (f.termsOn && ![15,30,45,60].includes(+f.termsDays))){ render(); toast('Complete the required fields marked *.','danger'); const el = document.querySelector('[data-trap="modal"] .invalid'); if(el) el.focus(); return; }
+  if(needsReview(cl(f.client)) || [f.vendor,...(f.vendorPath||[])].some(id=>ve(id)&&needsReview(ve(id)))) return toast('Approve the client and vendor before onboarding.','warning');
   let vendor = f.vendor;
-  if(vendor==='other'){ vendor = 'V'+S.data.vendors.length; S.data.vendors.push({ id:vendor, name:f.vOtherName.trim(), email:f.vOtherEmail, invoiceEmail:f.vOtherEmail, phone:'', contact:'', contactEmail:f.vOtherEmail, terms:30, contactPref:'yes' }); }
+  if(vendor==='other'){ vendor = 'V'+S.data.vendors.length; S.data.vendors.push({ status:'pending',submittedBy:protoPerson().name,submittedOn:TODAY,id:vendor, name:f.vOtherName.trim(), email:f.vOtherEmail, invoiceEmail:f.vOtherEmail, phone:'', contact:'', contactEmail:f.vOtherEmail, terms:30, contactPref:'yes' }); }
   const cid = 'E'+(S.data.consultants.length+1), pid = 'PL-'+(100+S.data.placements.length+1);
-  S.data.consultants.push({ id:cid, name:f.name.trim(), email:f.email, phone:f.phone, vendor, status:'active', added:TODAY });
+  S.data.consultants.push({ id:cid, name:f.name.trim(), email:f.email, phone:f.phone, vendor, status:'pending',submittedBy:protoPerson().name,submittedOn:TODAY, added:TODAY });
   const p = { id:pid, vendorPath:f.vendorPath?.[0]===vendor?[...f.vendorPath]:[vendor], termsOverride:f.termsOn?+f.termsDays:null, consultant:cid, client:f.client, implementationManager:f.implementationManager||'', start:f.start, end:f.end, bill:+f.bill||null, ot:+f.ot||0, pay:+f.pay||null, entity:f.entity, tsFormat: f.tsFormat==='Other' ? (f.tsOther||'').trim() : f.tsFormat, title:f.title||'Consultant', placementType:f.placementType||'recurring', workLocation:f.workLocation||'', scheduledStart:f.scheduledStart||'', scheduledEnd:f.scheduledEnd||'', billRateUnit:f.billRateUnit||'hourly', payRateUnit:f.payRateUnit||'hourly', currency:f.currency||'USD', rateEffectiveDate:f.rateEffectiveDate||'', perDiemAmount:+f.perDiemAmount||0, perDiemType:f.perDiemType||'', overhead:+f.overhead||0, invoiceFrequency:f.invoiceFrequency||'', timesheetCycle:f.timesheetCycle||'', billingStartDate:f.billingStartDate||'', poFile:f.poFile, poNumber:f.poNumber||'', poExpiryDate:f.poExpiryDate||'', taxTerms:f.taxTerms||'', rateApprovalStatus:f.rateApprovalStatus||'pending', timesheetApprovalRequired:f.timesheetApprovalRequired!=='no', overtimeHolidayRules:f.overtimeHolidayRules||'', reimbursableExpenseRules:f.reimbursableExpenseRules||'', clientInvoiceInstructions:f.clientInvoiceInstructions||'', contractReference:f.contractReference||'' };
   S.data.placements.push(p);
-  const iss = plIssues(p); S.ui.modal = null;
-  toast(`${f.name.trim()} onboarded · ${pid} ${iss.length?'saved as setup incomplete':'is billable'}`, iss.length?'info':'success', { label:'Open placement', fn:()=>ACT.openPlacement(pid) });
+  if(f.vendor==='other') BillingReview.register('Vendor',ve(vendor));
+  BillingReview.register('Consultant',co(cid));BillingReview.register('Placement',p);
+  S.ui.cons.status=vendorAdmin()?'all':'pending'; S.ui.cons.q=''; S.ui.modal = null;
+  toast(vendorAdmin()?'Consultant and placement approved.':'Consultant and placement submitted for approval.','info');
   render();
 };
 function commitSummary(f, status, snap){
@@ -6981,7 +6976,9 @@ ACT.openEmployer = id => {
 ACT.saveEmployer = () => {
   const m = S.ui.modal, f = m.f, v = ve(m.id); f.tried = true;
   if(Object.values(employerProblems(f)).some(Boolean)){ render(); toast('Check the highlighted fields.','danger'); return; }
-  Object.assign(v, { name:f.name.trim(), email:f.email.trim(), invoiceEmail:f.invoiceEmail.trim(), phone:f.phone.trim(), contact:f.contact.trim(), contactEmail:f.contactEmail.trim(), contactPref:f.contactPref==='no'?'no':'yes' });
+  const changes={ name:f.name.trim(), email:f.email.trim(), invoiceEmail:f.invoiceEmail.trim(), phone:f.phone.trim(), contact:f.contact.trim(), contactEmail:f.contactEmail.trim(), contactPref:f.contactPref==='no'?'no':'yes' };
+  if(!vendorAdmin()) return BillingReview.change('Vendor',v,changes);
+  Object.assign(v,changes);
   toast(v.name+' saved'+(v.contactPref==='no'?' · marked do not contact':''));
   ACT.closeModal();
 };
@@ -7472,6 +7469,7 @@ function cmdKey(e){
 const PRESENCE = { online:['Online','var(--success-solid)'], away:['Away','var(--pending-solid)'], dnd:['Do not disturb','var(--danger-solid)'] };
 /* Whoever the prototype is acting as (payroll "Acting as"), shown the same everywhere. */
 function protoPerson(){
+  if(window.BillingReview && (ROUTE?.path==='reviews'||window.financeGroup?.(ROUTE?.path)))return BillingReview.me();
   try{ if(window.PROTO_PERSON){ const p = window.PROTO_PERSON(); if(p && p.name) return p; } }catch(e){}
   return { name:'Ganesh', title:'HR Administrator', init:'GA' };
 }
@@ -7483,7 +7481,7 @@ function acctHTML(){
     </button>
     ${open?`<div class="k-acct ${once('acct-'+S.ui.acctN)}" role="menu" aria-label="Account">
       <div class="k-acct-h"><span class="av">${esc(me.init)}<i style="background:${PRESENCE[pr][1]}"></i></span><span class="col" style="min-width:0"><span class="medium" style="font-size:14px">${esc(me.name)}</span><span class="xs muted">${esc(me.title)}</span></span><span class="k-acct-plan">Prototype</span></div>
-      <div class="k-acct-st" role="radiogroup" aria-label="Status">${Object.entries(PRESENCE).map(([k,[l,c]])=>`<button type="button" role="menuitemradio" aria-checked="${pr===k}" data-act="setPresence" data-a="${k}"><i style="background:${c}"></i>${k==='dnd'?'DND':l}</button>`).join('')}</div>
+      ${window.BillingReview ? '<div class="xs muted" style="padding:6px 12px">INVOICING ROLE</div>'+BillingReview.accounts():''}<div class="k-acct-st" role="radiogroup" aria-label="Status">${Object.entries(PRESENCE).map(([k,[l,c]])=>`<button type="button" role="menuitemradio" aria-checked="${pr===k}" data-act="setPresence" data-a="${k}"><i style="background:${c}"></i>${k==='dnd'?'DND':l}</button>`).join('')}</div>
       <hr>
       ${[['user','Profile'],['settings','Settings',MAC?'⌘,':'Ctrl ,'],['help','Help center']].map(([i,l,k])=>`<button type="button" role="menuitem" class="k-acct-item" data-act="toast" data-a="${l} is outside this prototype.">${ic(i,16)}<span class="grow">${l}</span>${k?`<kbd class="kbd">${k}</kbd>`:''}</button>`).join('')}
       <button type="button" role="menuitem" class="k-acct-item" data-act="openNotes" data-a="screens">${ic('flask',16)}<span class="grow">Prototype notes</span></button>
@@ -7663,6 +7661,7 @@ window.__aptBoot = function(){ onRoute(); };
 </script>
 <script src="scripts/clients-v2.js"></script>
 <script src="scripts/finance-v2.js"></script>
+<script src="scripts/billing-review.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.20/dist/lenis.min.js"></script>

@@ -3,7 +3,7 @@
 /* ---------- Shared ---------- */
 const clientCode = c => 'CL-' + pad(+c.id.slice(1));
 const clientActive = c => c.status === 'active';
-function touchClient(c){ c.modifiedAt = TODAY; c.modifiedBy = 'Ganesh'; }
+function touchClient(c){ c.modifiedAt = TODAY; c.modifiedBy = protoPerson().name; }
 function clientMissing(c){
   const a = [];
   if(!c.recipients.some(r => r.email)) a.push('Invoice recipient');
@@ -11,13 +11,22 @@ function clientMissing(c){
   if(!c.rule) a.push('Billing setup');
   return a;
 }
-const clientStatus = c => clientActive(c) ? badge('Active', 'success') : badge('Inactive', 'neutral');
-const clientToggle = c => btn(clientActive(c) ? 'Deactivate' : 'Activate', { act:'toggleClient', a:c.id, cls:'btn-sm' });
+const needsReview = c => ['pending','rejected'].includes(c.status);
+const clientStatus = c => c.status==='pending' ? badge('Pending approval','warning') : c.status==='rejected' ? badge('Rejected','danger') : clientActive(c) ? badge('Active', 'success') : badge('Inactive', 'neutral');
+function submitDirectoryRecord(record){
+  return Object.assign(record,{status:'pending',submittedBy:protoPerson().name,submittedOn:TODAY});
+}
+function reviewButtons(c,kind){
+  const action=(label,next,primary=false)=>btn(label,{act:'directoryReview',a:kind+'|'+c.id,b:next,cls:'btn-xs'+(primary?' btn-primary':''),aria:label+' '+c.name});
+  if(c.status==='rejected') return action('Resubmit','pending');
+  return c.status==='pending' && vendorAdmin()?action('Approve','active',true)+action('Reject','rejected'):'';
+}
+const clientToggle = c => needsReview(c) ? reviewButtons(c,'client') : btn(clientActive(c) ? 'Deactivate' : 'Activate', { act:'toggleClient', a:c.id, cls:'btn-sm' });
 
 /* ---------- Client list ---------- */
 VIEWS.clients = function vClients(){
   const tid = 'clients', f = S.ui.cli, q = f.q.trim().toLowerCase(), status = f.status || 'all';
-  let list = S.data.clients.filter(c => (status === 'all' || (status === 'active') === clientActive(c)) && (!q || [clientCode(c), c.name, c.prefix].join(' ').toLowerCase().includes(q)));
+  let list = S.data.clients.filter(c => (status === 'all' || status === c.status) && (!q || [clientCode(c), c.name, c.prefix].join(' ').toLowerCase().includes(q)));
   const sort = DT.getSort(tid);
   if(sort){
     const key = { code:clientCode, client:c => c.name, created:c => c.createdAt, modified:c => c.modifiedAt, modifiedBy:c => c.modifiedBy, contact:c => c.contact.name || '' }[sort.id] || (c => c.name);
@@ -47,7 +56,7 @@ VIEWS.clients = function vClients(){
     ${pageHead('Clients', 'Companies you bill. Open a client to see its details, documents and billing calendar.', btn('Add client', { act:'openClient', a:'new', cls:'btn-primary', icon:'plus' }))}
     <section class="card">
       <div class="toolbar" style="padding-top:16px"><label class="search">${ic('search', 16)}<input type="search" id="cli-q" data-model="ui.cli.q" data-live="input" value="${esc(f.q)}" placeholder="Client name or ID" aria-label="Search clients"></label>
-        ${sel('cli-status', 'ui.cli.status', status, [['all', 'All statuses'], ['active', 'Active'], ['inactive', 'Inactive']], { style:'width:auto', aria:'Filter by status' })}
+        ${sel('cli-status', 'ui.cli.status', status, [['all', 'All statuses'], ['pending','Pending approval'], ['rejected','Rejected'], ['active', 'Active'], ['inactive', 'Inactive']], { style:'width:auto', aria:'Filter by status' })}
         <span class="grow"></span><span class="xs muted">${plural(list.length, 'client')}</span></div>
       <div style="padding:0 20px">${DT.toolbar(tid)}</div>
       ${list.length ? `${DT.wrapOpen(tid)}<thead><tr>${heads}</tr></thead><tbody>${list.map(c => `<tr class="clickable" data-row="openClientPage" data-id="${c.id}">${row(c)}</tr>`).join('')}</tbody>${DT.wrapClose()}` : emptyState('No clients found', 'Try another search term or status.', '', 'neutral')}
@@ -55,6 +64,7 @@ VIEWS.clients = function vClients(){
 };
 ACT.openClientPage = id => go('#/client?id=' + id);
 ACT.toggleClient = id => {
+  if(needsReview(cl(id))) return;
   const c = cl(id);
   const set = status => { c.status = status; touchClient(c); toast(`${c.name} is now ${status}`, status === 'active' ? 'success' : 'info'); };
   if(!clientActive(c)){ set('active'); render(); return; }
@@ -107,8 +117,8 @@ VIEWS.client = function vClient(){
   return `<div class="page cd-page">
     ${back}
     <div class="page-head"><div class="col gap4"><div class="row wrap" style="gap:10px"><h1 class="h1">${esc(c.name)}</h1>${clientStatus(c)}${sampleTag()}</div><p class="sub">${clientCode(c)} · ${esc(ruleText(c.rule))} · ${esc(termsText(c))}</p></div>
-      <div class="row wrap">${clientToggle(c)}${btn('Edit client', { act:'openClient', a:c.id, icon:'edit' })}${btn('Billing setup', { act:'openRule', a:c.id, cls:'btn-primary', icon:'calendar' })}</div></div>
-    ${c.rule ? '' : alertBox('warning', 'calendar', '<b>Billing isn’t set up yet.</b> Choose a billing cycle to create this client’s first billing periods. You need them before you can invoice.')}
+      <div class="row wrap">${clientToggle(c)}${btn('Edit client', { act:'openClient', a:c.id, icon:'edit' })}${needsReview(c)?'':btn('Billing setup', { act:'openRule', a:c.id, cls:'btn-primary', icon:'calendar' })}</div></div>
+    ${needsReview(c) ? alertBox('warning','info',c.status==='pending'?'An administrator must approve this client before billing.':'Rejected: '+esc(c.rejectionReason||'')+'. Edit the client and resubmit for approval.') : c.rule ? '' : alertBox('warning', 'calendar', '<b>Billing isn’t set up yet.</b> Choose a billing cycle to create this client’s first billing periods. You need them before you can invoice.')}
     <div class="cd-grid">${details}${billing}</div>
     ${periodSection(c, periods)}
     ${documents}${placed}${billed}
@@ -161,6 +171,7 @@ function periodError(p, f){
 ACT.openPeriod = id => { const p = pe(id); openModal({ type:'period', id, f:{ start:p.start, end:p.end } }); };
 ACT.savePeriod = () => {
   const { id, f } = S.ui.modal, p = pe(id); if(periodError(p, f)) return;
+  if(!vendorAdmin())return BillingReview.submit('Period change',id,p.label,{start:f.start,end:f.end});
   const wd = workdays(f.start, f.end);
   Object.assign(p, { start:f.start, end:f.end, label:periodLabel(f), workdays:wd, expected:wd * 8 });
   touchClient(cl(p.client)); S.ui.modal = null; toast('Billing period updated'); render();
@@ -271,7 +282,7 @@ function ruleHooks(path, val, f){
   if(path === 'ui.modal.f.type') f.month = val === 'custom' ? customMonth(f.day) : val === 'yearly' ? TODAY.slice(0, 4) + '-01' : THIS_MONTH;
   if(path === 'ui.modal.f.fy'){ const d = fiscalDraft(+val); Object.assign(f, { fyAnchor:d.anchor, weeks:d.weeks, cfg:!S.data.fiscal[val] }); }
 }
-ACT.openRule = id => openModal({ type:'rule', f:{ client:id || '', ...ruleDefaults(id ? cl(id) : null) } });
+ACT.openRule = id => id && needsReview(cl(id)) ? toast('Client approval required','warning') : openModal({ type:'rule', f:{ client:id || '', ...ruleDefaults(id ? cl(id) : null) } });
 
 MODALS.rule = function mRule(m){
   const f = m.f, plan = planRule(f), err = ruleError(f), fiscal = isFiscal(f), name = RULE_TYPES.find(t => t[0] === f.type)[1];
@@ -312,7 +323,8 @@ ACT.saveFiscal = () => {
   S.data.fiscal[f.fy] = { anchor:f.fyAnchor, weeks:parseWeeks(f.weeks) }; f.cfg = false; toast(`${f.fy} fiscal calendar saved`); render();
 };
 ACT.saveRule = () => {
-  const f = S.ui.modal.f, c = cl(f.client); if(!c || ruleError(f)) return;
+  const f = S.ui.modal.f, c = cl(f.client); if(c && needsReview(c)) return toast('Client approval required','warning'); if(!c || ruleError(f)) return;
+  if(!vendorAdmin()) return BillingReview.submit('Billing setup',c.id,c.name,structuredClone(f));
   const { rule, add, drop } = planRule(f);
   c.rule = rule;
   S.data.periods = S.data.periods.filter(p => !drop.has(p));

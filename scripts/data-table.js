@@ -785,8 +785,8 @@
         { id: 'employer', label: 'Employer', visible: true, sortable: true, width: 150 },
         { id: 'placements', label: 'Placements', visible: true, width: 180 },
         { id: 'readiness', label: 'Billing readiness', visible: true, width: 140 },
-        { id: 'status', label: 'Status', visible: true, width: 100 },
-        { id: 'actions', label: 'Actions', visible: true, locked: true, pin: 'end', width: 120 }
+        { id: 'status', label: 'Status', visible: true, width: 160 },
+        { id: 'actions', label: 'Actions', visible: true, locked: true, pin: 'end', width: 246 }
       ]
     });
 
@@ -844,7 +844,7 @@
         { id: 'payDate', label: 'Payment date', visible: false, width: 110 },
         { id: 'confirmStatus', label: 'Confirmation status', visible: true, width: 140 },
         { id: 'confirmDate', label: 'Confirmation date', visible: false, width: 120 },
-        { id: 'actions', label: 'Action', visible: true, locked: true, pin: 'end', width: 120 }
+        { id: 'actions', label: 'Actions', visible: true, locked: true, pin: 'end', width: 194 }
       ]
     });
 
