@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="scripts/data-table.css?v=3">
 <script src="https://cdn.jsdelivr.net/npm/reicon@1.2.5/cdn/reicon.js"></script>
-<script src="scripts/data-table.js?v=4"></script>
+<script src="scripts/data-table.js?v=5"></script>
 <!--
   APTCORE HRMS — connected HRMS workflow prototype with Invoice Template Builder and role-permission simulation.
   ALL DATA AND ACTIONS IN THIS FILE ARE SIMULATED. Clients, consultants, invoices and payments are
@@ -230,14 +230,10 @@ svg.i{flex:none;display:block}
 .ts-who{font-size:14px;font-weight:650;color:var(--text);line-height:1.3}
 .ts-meta{font-size:13px;color:var(--text-3);line-height:1.4;margin-top:2px}
 .ts-act{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
-.owed-tbl td,.owed-tbl th{white-space:nowrap}
-.owed-tbl tfoot td{border-top:1px solid var(--divider);font-weight:650;color:var(--text)}
 .cell-link{background:none;border:0;padding:4px 6px;margin:-4px -6px;border-radius:6px;font:inherit;color:inherit;cursor:pointer;font-variant-numeric:tabular-nums}
 @media (hover:hover){.cell-link:hover{background:var(--surface-2);text-decoration:underline;text-underline-offset:3px}}
 .cell-link.is-late{color:var(--danger);font-weight:600}
-.cell-link .zero,.owed-tbl .zero{color:var(--faint)}
-.owed-foot{display:flex;flex-wrap:wrap;gap:8px 24px;padding:12px 20px 16px;border-top:1px solid var(--divider);font-size:13.5px;color:var(--text-3)}
-.owed-foot b{color:var(--text);font-weight:650;font-variant-numeric:tabular-nums}
+.cell-link .zero{color:var(--faint)}
 @media (max-width:720px){
   .att-row{grid-template-columns:22px 36px minmax(0,1fr);min-height:0;padding:12px 16px}
   .att-act{grid-column:2 / -1;justify-self:stretch;margin-top:2px}
@@ -1889,7 +1885,8 @@ body[data-side="drawer"] .app,body[data-side="hidden"] .app{padding:0;gap:0}
 <link rel="stylesheet" href="scripts/timesheets.css">
 <link rel="stylesheet" href="scripts/attendance.css">
 <link rel="stylesheet" href="invoice-ui.css">
-<link rel="stylesheet" href="scripts/finance-v2.css"></head>
+<link rel="stylesheet" href="scripts/finance-v2.css">
+<link rel="stylesheet" href="scripts/clients-v2.css"></head>
 <body>
 <a class="skip" href="#view">Skip to content</a>
 <div class="app">
@@ -2024,8 +2021,8 @@ function ric(name, size=18, cls=''){
 
 /* ---------- 3. Seed data (fictional) ---------- */
 const ENTITIES = {
-  TS:{ id:'TS', name:'TalentSync Solutions LLC', short:'TalentSync', from:'demo1@example.com', mark:'TS', template:'TalentSync — Classic header, itemised timesheet', templateId:'tpl-talent' },
-  AP:{ id:'AP', name:'APT IT Professional Services, Inc.', short:'APT IT', from:'demo2@example.com', mark:'AP', template:'APT IT — Blue corner banner, minimal grid', templateId:'tpl-aptit' }
+  TS:{ id:'TS', name:'TalentSync Solutions LLC', short:'TalentSync', from:'invoice@talentsync.com', mark:'TS', template:'TalentSync — Classic header, itemised timesheet', templateId:'tpl-talent' },
+  AP:{ id:'AP', name:'APT IT Professional Services, Inc.', short:'APT IT', from:'invoice@aptit.com', mark:'AP', template:'APT IT — Blue corner banner, minimal grid', templateId:'tpl-aptit' }
 };
 const TS_FORMATS = ['Client portal screenshot (weekly)','SAP / Empower client timesheet','Fieldglass export','Signed paper timesheet (scan)','Other'];
 const MANAGERS = [
@@ -2035,9 +2032,9 @@ const MANAGERS = [
   { id:'IM4', name:'Elena Brooks' }
 ];
 const CLIENT_MANAGER = { C1:'IM1', C2:'IM2', C3:'IM3', C4:'IM4' };
+/* Company fiscal calendars, shared by every client billed on them: Saturday start + week length of each period. */
+const FISCAL_SEED = { 2026:{ anchor:'2025-12-27', weeks:[4,4,4,5,4,4,5,4,4,5,4,4] } };
 const CYCLE_LABEL = { weekly:'Weekly', biweekly:'Biweekly', monthly:'Monthly', yearly:'Yearly', custom:'Custom', fiscal445:'4-4-5 fiscal' };
-const CYCLE_HINT = { weekly:'Every 7 days', biweekly:'Every 14 days', monthly:'1st – last day', yearly:'Once per year', custom:'e.g. 22nd – 21st', fiscal445:'4, 4 and 5 week periods' };
-const CYCLE_TYPES = ['weekly','biweekly','monthly','yearly','custom','fiscal445'];
 const FISCAL_DEFAULT_START = '2026-02-01';
 const FISCAL_WEEKS = { '445':[4,4,5,4,4,5,4,4,5,4,4,5], '454':[4,5,4,4,5,4,4,5,4,4,5,4], '544':[5,4,4,5,4,4,5,4,4,5,4,4] };
 function fiscalPattern(rule){ return FISCAL_WEEKS[rule && rule.pattern] ? rule.pattern : '445'; }
@@ -2064,29 +2061,21 @@ function genFiscalPeriods(rule, from, to){
   }
   return out;
 }
-function billingRule(src){
-  const type = src && src.type, rule = { type };
-  if(type==='custom') rule.day = +src.day||1;
-  if(type==='weekly'||type==='biweekly') rule.anchor = src.anchor||TODAY;
-  if(type==='fiscal445'){ rule.pattern = fiscalPattern(src); rule.fyStart = src.fyStart||FISCAL_DEFAULT_START; }
-  return rule;
-}
-
 function seed(){
   const clients = [
-    { id:'C1', name:'BOA', prefix:'BOA', manager:'IM1', rule:{type:'custom', day:22}, terms:45, termsOther:'', tsDueDate:'2026-10-23', po:'none', poNumber:'',
+    { id:'C1', createdAt:'2026-01-12', modifiedAt:'2026-09-18', modifiedBy:'Priya Nair', name:'BOA', prefix:'BOA', manager:'IM1', rule:{type:'custom', day:22}, terms:45, termsOther:'', tsDueDate:'2026-10-23', po:'none', poNumber:'',
       address:'', status:'active',
       recipients:[{ email:'billing@boa.example', label:'Client billing (not in the spreadsheet)', primary:true }],
       contact:{ name:'', email:'', phone:'', phoneOk:false } },
-    { id:'C2', name:'Delux', prefix:'DLX', manager:'IM2', rule:{type:'custom', day:22}, terms:45, termsOther:'', tsDueDate:'2026-10-23', po:'none', poNumber:'',
+    { id:'C2', createdAt:'2026-02-03', modifiedAt:'2026-08-27', modifiedBy:'Ganesh', name:'Delux', prefix:'DLX', manager:'IM2', rule:{type:'custom', day:22}, terms:45, termsOther:'', tsDueDate:'2026-10-23', po:'none', poNumber:'',
       address:'', status:'active',
       recipients:[{ email:'billing@delux.example', label:'Client billing (not in the spreadsheet)', primary:true }],
       contact:{ name:'', email:'', phone:'', phoneOk:false } },
-    { id:'C3', name:'AMEX', prefix:'AMX', manager:'IM3', rule:{type:'custom', day:22}, terms:45, termsOther:'', tsDueDate:'2026-10-23', po:'none', poNumber:'',
+    { id:'C3', createdAt:'2026-03-16', modifiedAt:'2026-10-06', modifiedBy:'Arjun Mehta', name:'AMEX', prefix:'AMX', manager:'IM3', rule:{type:'custom', day:22}, terms:45, termsOther:'', tsDueDate:'2026-10-23', po:'none', poNumber:'',
       address:'', status:'active',
       recipients:[{ email:'billing@amex.example', label:'Client billing (not in the spreadsheet)', primary:true }],
       contact:{ name:'', email:'', phone:'', phoneOk:false } },
-    { id:'C4', name:'Demo Client', prefix:'DEMO', manager:'IM4', rule:{type:'custom', day:22}, terms:30, termsOther:'', tsDueDate:'2026-10-23', po:'none', poNumber:'',
+    { id:'C4', createdAt:'2026-10-01', modifiedAt:'2026-10-20', modifiedBy:'Ganesh', name:'Demo Client', prefix:'DEMO', manager:'IM4', rule:{type:'custom', day:22}, terms:30, termsOther:'', tsDueDate:'2026-10-23', po:'none', poNumber:'',
       address:'100 Practice Street', status:'active',
       recipients:[{ email:'billing@demo.example', label:'Sample inbox for walking the invoice flow', primary:true }],
       contact:{ name:'Demo AP', email:'ap@demo.example', phone:'', phoneOk:false } }
@@ -2094,34 +2083,34 @@ function seed(){
   const vendor = (id, name, email, contactEmail) => ({ id, name, email, invoiceEmail:email, phone:'', contact:'', contactEmail:contactEmail||email, terms:30, contactPref:'yes' });
   const vendors = [
     { id:'V0', name:'Direct (no sub-vendor)', direct:true },
-    vendor('V1','Horizon','demo3@example.com'),
-    vendor('V2','Xpand IT','demo4@example.com'),
-    vendor('V3','OtB Tech','demo5@example.com'),
-    vendor('V4','EPIC','demo6@example.com'),
-    vendor('V5','Bened Software','demo7@example.com'),
-    vendor('V6','Canus Tech','demo8@example.com'),
-    vendor('V7','Miacle Soft','demo9@example.com'),
-    vendor('V8','Pilot Technologies','demo10@example.com','demo11@example.com'),
-    vendor('V9','ABDEV Solutions Inc','demo12@example.com'),
-    vendor('V10','Cloud IT Tech','demo13@example.com')
+    vendor('V1','Horizon','vijaya@horizonsoftech.net'),
+    vendor('V2','Xpand IT','accounts@expndit.com'),
+    vendor('V3','OtB Tech','invoice@talentsyncsol.com'),
+    vendor('V4','EPIC','accounts@epicitsol.com'),
+    vendor('V5','Bened Software','hr@benedsoft.com'),
+    vendor('V6','Canus Tech','accounts@canustech.com'),
+    vendor('V7','Miacle Soft','veera@talentsrus.org'),
+    vendor('V8','Pilot Technologies','max@pilottechnologies.net','joy@pilottechnologies.net'),
+    vendor('V9','ABDEV Solutions Inc','Contracts@abdevsol.com'),
+    vendor('V10','Cloud IT Tech','shiva@cloudittec.com')
   ];
   /* months: C = Completed (sent invoice), H = Hold (draft), omitted = no invoice.
      A trailing :rate overrides the roster bill rate for that period. Source: Invoice details-2026.xlsx. */
   const people = [
-    { id:'E1', name:'Alex Reed', email:'demo14@example.com', vendor:'V1', client:'C1', entity:'TS', pay:55, bill:75, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
-    { id:'E2', name:'Sam Parker', email:'demo15@example.com', vendor:'V2', client:'C2', entity:'TS', pay:55, bill:75, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
-    { id:'E3', name:'Jamie Cole', email:'demo16@example.com', vendor:'V3', client:'C2', entity:'TS', pay:55, bill:75, start:'2026-06-22', end:'2026-09-21', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C' } },
-    { id:'E4', name:'Chris Bell', email:'demo17@example.com', vendor:'V1', client:'C3', entity:'TS', pay:55, bill:75, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C','2026-11-22':'C' } },
-    { id:'E5', name:'Morgan Lee', email:'demo18@example.com', vendor:'V4', client:'C3', entity:'TS', pay:55, bill:75, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
-    { id:'E6', name:'Jordan Blake', email:'demo19@example.com', vendor:'V5', client:'C3', entity:'TS', pay:55, bill:75, start:'2026-07-06', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C' } },
-    { id:'E7', name:'Taylor Woods', email:'demo20@example.com', vendor:'V6', client:'C3', entity:'TS', pay:55, bill:75, start:'2026-09-14', end:'2027-06-30', months:{ '2026-08-22':'C','2026-09-22':'C' } },
-    { id:'E8', name:'Casey Park', email:'demo21@example.com', vendor:'V4', client:'C3', entity:'AP', pay:55, bill:75, start:'2026-06-22', end:'2026-09-21', months:{} },
-    { id:'E9', name:'Robin Finch', email:'demo22@example.com', vendor:'V7', client:'C3', entity:'AP', pay:55, bill:75, start:'2026-06-22', end:'2027-06-30', months:{ '2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
-    { id:'E10', name:'Riley Hart', email:'demo23@example.com', vendor:'V8', client:'C3', entity:'AP', pay:55, bill:75, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-09-22':'C','2026-10-22':'H','2026-11-22':'H' } },
-    { id:'E11', name:'Jesse Cole', email:'demo24@example.com', vendor:'V4', client:'C3', entity:'AP', pay:55, bill:75, start:'2026-06-22', end:'2026-10-21', months:{} },
-    { id:'E12', name:'Drew Miller', email:'demo25@example.com', vendor:'V8', client:'C3', entity:'AP', pay:55, bill:75, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
-    { id:'E13', name:'Bailey Ford', email:'demo26@example.com', vendor:'V9', client:'C3', entity:'AP', pay:55, bill:75, start:'2026-06-22', end:'2027-06-30', months:{ '2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
-    { id:'E14', name:'Cameron West', email:'demo27@example.com', vendor:'V10', client:'C3', entity:'AP', pay:55, bill:75, start:'2026-09-08', end:'2026-09-21', months:{ '2026-08-22':'C' } },
+    { id:'E1', name:'Hithesh Chinthagumpala', email:'hitheshc9@gmail.com', vendor:'V1', client:'C1', entity:'TS', pay:53, bill:65, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
+    { id:'E2', name:'Siddhartha Kodimela', email:'siddharthak583@gmail.com', vendor:'V2', client:'C2', entity:'TS', pay:50, bill:73, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
+    { id:'E3', name:'Madhusudhan Tileti', email:'tmadhu2048@gmail.com', vendor:'V3', client:'C2', entity:'TS', pay:58, bill:70, start:'2026-06-22', end:'2026-09-21', months:{ '2026-06-22':'C:68','2026-07-22':'C','2026-08-22':'C' } },
+    { id:'E4', name:'Rahul Kandra', email:'rahul4hst@gmail.com', vendor:'V1', client:'C3', entity:'TS', pay:50, bill:61, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C','2026-11-22':'C' } },
+    { id:'E5', name:'Sasi Ratna Priya', email:'parimipriya6@gmail.com', vendor:'V4', client:'C3', entity:'TS', pay:51, bill:64, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
+    { id:'E6', name:'Venkat Sai Vivk Kakumanu', email:'Venkat.kv2505@gmail.com', vendor:'V5', client:'C3', entity:'TS', pay:55, bill:70, start:'2026-07-06', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C' } },
+    { id:'E7', name:'Sadhwin Sai Sree Vardhan Arram', email:'sadhwin1754@gmail.com', vendor:'V6', client:'C3', entity:'TS', pay:55, bill:64, start:'2026-09-14', end:'2027-06-30', months:{ '2026-08-22':'C','2026-09-22':'C' } },
+    { id:'E8', name:'Sai Sravya Sundaraneeedi', email:'saisundaraneedi@gmail.com', vendor:'V4', client:'C3', entity:'AP', pay:55, bill:65, start:'2026-06-22', end:'2026-09-21', months:{} },
+    { id:'E9', name:'Bindu Madhav Burugu', email:'bindumadhav91@gmail.com', vendor:'V7', client:'C3', entity:'AP', pay:58, bill:68, start:'2026-06-22', end:'2027-06-30', months:{ '2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
+    { id:'E10', name:'Haotong Jin(Alan)', email:'alanwangzy888@gmail.com', vendor:'V8', client:'C3', entity:'AP', pay:55, bill:65, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-09-22':'C','2026-10-22':'H','2026-11-22':'H' } },
+    { id:'E11', name:'Venkata Lakshmi B Timididhapati', email:'venkatatimididhapati@gmail.com', vendor:'V4', client:'C3', entity:'AP', pay:55, bill:70, start:'2026-06-22', end:'2026-10-21', months:{} },
+    { id:'E12', name:'Zhinan Lu (Kate)', email:'katelu.sde3@gmail.com', vendor:'V8', client:'C3', entity:'AP', pay:53, bill:61, start:'2026-06-22', end:'2027-06-30', months:{ '2026-06-22':'C','2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
+    { id:'E13', name:'Dinesh Kumar Naidu Gadu', email:'dk.codepath2@gmail.com', vendor:'V9', client:'C3', entity:'AP', pay:56, bill:70, start:'2026-06-22', end:'2027-06-30', months:{ '2026-07-22':'C','2026-08-22':'C','2026-09-22':'C','2026-10-22':'C' } },
+    { id:'E14', name:'Ramya Sri Jasthi', email:'ramyajasthi08@gmail.com', vendor:'V10', client:'C3', entity:'AP', pay:53, bill:68, start:'2026-09-08', end:'2026-09-21', months:{ '2026-08-22':'C' } },
     /* Practice rows for Demo Client. They stay at each step so a fresh session can walk the whole flow.
        ready = timesheet in, no invoice. ask = timesheet still missing. The rest are invoices already in that status. */
     { id:'E15', name:'Demo · Ava Chen', email:'ava.chen@example.com', vendor:'V1', client:'C4', entity:'TS', pay:60, bill:80, start:'2026-09-22', end:'2027-06-30', months:{}, stage:'ready' },
@@ -2144,6 +2133,7 @@ function seed(){
   const invoices = [];
   const data = { clients, vendors, consultants, placements, timesheets, invoices, notifications:[], batches:[], reminders:[], vendorDocs:[], summaries:[], managers:MANAGERS.map(m=>({...m})) };
   data.periods = buildPeriods(clients);
+  data.fiscal = clone(FISCAL_SEED);
   const seq = {};
   people.forEach(person => {
     const plc = placements.find(p => p.consultant===person.id);
@@ -2263,7 +2253,7 @@ function genPeriods(rule, from=WINDOW.from, to=WINDOW.to){
   return out;
 }
 function periodLabel(p, rule){
-  if(rule && rule.type==='monthly'){ const d = PD(p.start); return MON[d.getUTCMonth()]+' '+d.getUTCFullYear(); }
+  if(rule && rule.type==='monthly' && rule.cal!=='fiscal'){ const d = PD(p.start); return MON[d.getUTCMonth()]+' '+d.getUTCFullYear(); }
   if(rule && rule.type==='fiscal445'){
     const tag = p.n ? 'P'+p.n+(p.fy?' FY'+p.fy:'') : 'Fiscal period';
     return tag+' · '+fmtDs(p.start)+' – '+fmtD(p.end);
@@ -2272,12 +2262,13 @@ function periodLabel(p, rule){
   return a.getUTCDate()+' '+MON[a.getUTCMonth()]+' – '+b.getUTCDate()+' '+MON[b.getUTCMonth()]+' '+b.getUTCFullYear();
 }
 function ruleText(rule){
-  if(!rule) return '—';
+  if(!rule) return 'Billing not set up';
+  if(rule.cal==='fiscal') return 'Monthly · company fiscal calendar (Sat–Fri)';
   if(rule.type==='monthly') return 'Monthly · 1st to last day of each month';
   if(rule.type==='custom') return 'Custom monthly · '+ord(rule.day)+' to '+ord(rule.day-1 || 28)+' of the next month';
   if(rule.type==='biweekly') return 'Biweekly · every 2 weeks from '+fmtD(rule.anchor)+' ('+dow(rule.anchor)+')';
   if(rule.type==='weekly') return 'Weekly · every '+dow(rule.anchor)+' from '+fmtD(rule.anchor);
-  if(rule.type==='yearly') return 'Yearly · 1 Jan to 31 Dec';
+  if(rule.type==='yearly') return 'Yearly · 12 months from 1 '+MON[(rule.month||1)-1];
   if(rule.type==='fiscal445') return fiscalPattern(rule).split('').join('-')+' fiscal · year starts '+fmtD(rule.fyStart||FISCAL_DEFAULT_START)+' ('+dow(rule.fyStart||FISCAL_DEFAULT_START)+')';
   return rule.type;
 }
@@ -2302,8 +2293,8 @@ function defaultUI(){
     inv:{ q:'', quick:'all', status:'', pay:'', dueFilter:'', client:'', entity:'', period:'', page:0, sel:{} },
     vd:{ consultant:'', period:'', vendor:'', ref:'', file:null, err:'', tried:false, up:null, filter:'all', replace:null, pick:null },
     att:{ filter:'all', showAll:false, expanded:{}, sel:{} },
-    ts:{ q:'', status:'action', page:0, who:'' },
-    ver:{ tab:'attention' }, cons:{ q:'', status:'active' }, cli:{ q:'' }, pl:{ q:'', filter:'all' }, cal:{ client:'all' },
+    ts:{ q:'', status:'all', page:0, who:'' },
+    ver:{ tab:'attention' }, cons:{ q:'', status:'active' }, cli:{ q:'', status:'all' }, cper:{ sel:{} }, pl:{ q:'', filter:'all' }, cal:{ client:'all' },
     vp:{ tab:'open', q:'' }, rep:{ entity:'', month:'', status:'' }, batch:newBatch(), drawer:null, modal:null, confirm:null, form:{},
     cmd:{ open:false, q:'', stack:[], idx:0, doneId:null }, cmdRecent:[], acct:false, presence:'online' };
 }
@@ -2322,12 +2313,13 @@ function load(){
       s.settings.reminders = Object.assign(clone(REM_DEFAULT), s.settings.reminders||{}); s.settings.reminders.channels = Object.assign({ email:true, inApp:true }, s.settings.reminders.channels||{});
       if(s.settings.reminders.message==='Hello {client} team,\n\nThis is a friendly reminder that invoice {invoice} for {amount} is due on {due}. Please let us know if you need anything to process it.\n\nThank you.') s.settings.reminders.message = REM_DEFAULT.message;
       const dd = s.data; dd.vendorDocs = dd.vendorDocs||[]; dd.summaries = dd.summaries||[];
+      dd.fiscal = dd.fiscal||clone(FISCAL_SEED);
+      const seeded = seed().clients;
       dd.clients.forEach(c=>{
-        if(!c.tsDueDate){
-          const offset = c.tsDueDays!=null ? +c.tsDueDays : 2;
-          c.tsDueDate = addDays(TODAY, Number.isFinite(offset) ? offset : 2);
-        }
         delete c.tsDueDays;
+        const was = seeded.find(x=>x.id===c.id)||{};
+        c.createdAt = c.createdAt||was.createdAt||TODAY; c.modifiedAt = c.modifiedAt||was.modifiedAt||c.createdAt; c.modifiedBy = c.modifiedBy||was.modifiedBy||'Ganesh';
+        ['msaFile','poFile'].forEach(k=>{ if(c[k] && !(c[k] instanceof File)) c[k] = null; }); /* uploads do not survive a reload */
       });
       dd.vendors.forEach(v=>{ if(!v.direct && !v.contactPref) v.contactPref = 'yes'; });
       if(!Array.isArray(dd.managers)) dd.managers = [];
@@ -2818,21 +2810,63 @@ function whoPick(id, model, val, cids, vids, aria){
   </select>`;
 }
 const tsWho = r => { const v = vendorOf(r.pl); return { cid:r.pl.client, vid:v?v.id:'' }; };
-function filteredTimesheets(){
-  const f = S.ui.ts || { q:'', status:'action' };
+const collectionTabs = {
+  all:['All','neutral'], upcoming:['Upcoming','neutral'], due:['Request due','info'],
+  sent:['Request sent','info'], remind:['Reminder needed','warning'],
+  overdue:['Overdue','danger'], completed:['Completed','success']
+};
+function automaticCollectionState(r){
+  if(r.invoice || r.ts) return 'completed';
+  if(TODAY<=r.per.end) return 'upcoming';
+  if(TODAY>addDays(r.per.end,3)) return 'overdue';
+  if(!r.rem) return 'due';
+  return r.rem.date<TODAY?'remind':'sent';
+}
+function collectionChanges(r){
+  return S.data.collectionChanges?.[r.id] || [];
+}
+function collectionState(r){
+  return collectionChanges(r).at(-1)?.value || automaticCollectionState(r);
+}
+function collectionPicker(r){
+  const state=collectionState(r), manual=collectionChanges(r).at(-1)?.value;
+  const choices=Object.entries(collectionTabs).filter(([key])=>key!=='all');
+  return '<select class="collection-picker b-'+collectionTabs[state][1]+'" data-collection="'+esc(r.id)+'" aria-label="Collection status for '+esc(consOf(r.pl).name+' '+r.per.label)+'">'+
+    choices.map(([key,[label]])=>'<option value="'+key+'" '+(key===state?'selected':'')+'>'+label+'</option>').join('')+
+    (manual?'<option value="">Restore automatic status</option>':'')+'</select>'+
+    (manual?'<div class="xs muted">Manual ? Auto would show '+collectionTabs[automaticCollectionState(r)][0]+'</div>':'');
+}
+function recordCollectionChange(r,value){
+  const changes=S.data.collectionChanges ||= {};
+  (changes[r.id] ||= []).push({from:collectionState(r),value,to:value||automaticCollectionState(r),by:protoPerson().name,date:TODAY});
+  save();
+}
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(!el.matches('select[data-collection]')) return;
+  const r=C().tsRows.find(row=>row.id===el.dataset.collection);
+  if(!r || el.value==='all' || (el.value && !Object.hasOwn(collectionTabs,el.value))) return;
+  recordCollectionChange(r,el.value);
+  render();
+  toast(el.value?'Collection status updated. No email sent.':'Automatic status restored.','info');
+});
+function canRequestTs(r){
+  return ['due','remind','overdue'].includes(collectionState(r)) && r.status==='remind' && (!r.rem || r.rem.date<TODAY);
+}
+function filteredTimesheets(status=S.ui.ts.status){
+  const f = S.ui.ts || { q:'', status:'all' };
   const q = (f.q||'').toLowerCase();
   return (C().tsRows||[]).filter(r => {
     if(f.who){ const w = tsWho(r); if(!whoMatch(f.who, w.cid, w.vid)) return false; }
-    if(f.status==='action' && r.status!=='approval' && r.status!=='remind') return false;
-    if(f.status && f.status!=='action' && f.status!=='all' && r.status!==f.status) return false;
+    if(status!=='all' && collectionState(r)!==status) return false;
     if(!q) return true;
     const person = consOf(r.pl), client = cl(r.pl.client);
-    return [person.name, person.email, client.name, r.per.label, r.pl.id].join(' ').toLowerCase().includes(q);
+    return [person.name, person.email, client.name, vendorOf(r.pl).name, r.per.label, r.pl.id].join(' ').toLowerCase().includes(q);
   });
 }
 function tsRemindTargets(){
   const pool = ROUTE && ROUTE.path==='timesheets' ? filteredTimesheets() : (C().tsRows||[]);
-  return pool.filter(r => r.status==='remind');
+  return pool.filter(canRequestTs);
 }
 let _c = null;
 function C(){
@@ -2967,7 +3001,18 @@ function invoiceMetrics(compact=false){
     `<a href="#/${url}"><div>${icon?ic(icon,34):''}<span><strong>${value}</strong>${title}</span></div><small>${detail}</small>${compact?'':'<footer>View more →</footer>'}</a>`).join('')}</div>`;
 }
 function vReports(){
-  return `<div class="page">${pageHead('Invoice reports','Review invoice activity and outstanding balances.')}${flowStrip('reports')}${invoiceMetrics(true)}${owedSection()}</div>`;
+  const invoices=S.data.invoices;
+  return `<div class="page invoice-report">
+    ${pageHead('Invoice reports','Review invoice activity and outstanding balances.')}
+    ${flowStrip('reports')}
+    ${invoiceMetrics(true)}
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Invoice details (${invoices.length})</h2>
+        <span class="grow"></span>${btn('Invoice Overview',{act:'go',a:'#/invoices',cls:'btn-sm'})}
+      </div>
+      ${invoices.length ? invoiceTable(invoices,{compact:true}) : emptyState('No invoices yet','Created invoices will appear here.')}
+    </section>
+  </div>`;
 }
 
 function agreementField(f,key,label,scope='drawer'){
@@ -2977,7 +3022,7 @@ function agreementField(f,key,label,scope='drawer'){
     <span class="help">PDF, PNG or JPG up to 10 MB · Available until reload</span>
     <input type="file" id="${id}" data-agreement="${key}" data-scope="${scope}" accept=".pdf,.png,.jpg,.jpeg">
     ${file?`<div class="row wrap"><button type="button" class="btn btn-sm" data-act="downloadAgreement" data-a="${scope}" data-b="${key}">${ic('download')} ${esc(file.name)}</button>
-    <button type="button" class="btn btn-sm" data-act="removeAgreement" data-a="${scope}" data-b="${key}">Remove</button></div>`:''}
+    <button type="button" class="btn btn-sm" data-act="removeAgreement" data-a="${scope}" data-b="${key}">Remove</button></div>`:f[key+'Doc']?`<span class="help">On file: ${esc(f[key+'Doc'].replace(/^F-[\w-]+ · /,''))}. Choose a file to replace it.</span>`:''}
   </div>`;
 }
 document.addEventListener('change',e=>{
@@ -3033,7 +3078,7 @@ const NAV_UTILS = [
 ];
 const META = {
   reports:['Invoicing','Reports'],   overview:['Invoicing','Overview'], timesheets:['Invoicing','Consultant timesheets'], batch:['Invoicing','Create invoice batch'], verify:['Invoicing','Verification queue'], invoices:['Invoicing','Invoice & payments'],
-  vendor:['Invoicing','Vendor payments'], vendordocs:['Invoicing','Vendor invoice documents'], templates:['Invoicing','Invoice Templates'], clients:['Billing setup','Clients'], consultants:['Billing setup','Consultants'],
+  vendor:['Invoicing','Vendor payments'], vendordocs:['Invoicing','Vendor invoice documents'], templates:['Invoicing','Invoice Templates'], client:['Clients','Client'], clients:['Billing setup','Clients'], consultants:['Billing setup','Consultants'],
   placements:['Billing setup','Placements'], calendars:['Billing setup','Billing calendars'], module:['HRMS','Module']
 };
 function sideMode(){
@@ -3106,13 +3151,15 @@ function renderSide(){
 
 function renderTop(){
   const m = META[ROUTE.path] || ['Invoicing',''];
-  const title = ROUTE.path==='module' ? (ROUTE.params.name||'Module') : (m[1] || m[0]);
+  const title = ROUTE.path==='module' ? (ROUTE.params.name||'Module') : (ROUTE.path==='client' ? cl(ROUTE.params.id)?.name || 'Client' : m[1] || m[0]);
   const unread = S.data.notifications.filter(n=>n.unread).length;
   const sep = '<span class="sep hide-sm" aria-hidden="true">/</span>';
   const crumbMid = ROUTE.path==='module'
     ? `<span class="hide-sm">HRMS</span>`
     : m[0]==='Payroll'
     ? `<a href="#/payroll" class="hide-sm">Payroll</a>`
+    : ROUTE.path==='client'
+    ? `<a href="#/clients" class="hide-sm">Clients</a>`
     : m[0]==='Timesheets'
     ? `<a href="#/employee-time" class="hide-sm">Timesheets</a>`
     : m[0]==='Attendance'
@@ -3342,37 +3389,6 @@ function renderAttItem(t, ui){
     </div>`:''}
   </article>`;
 }
-function owedSection(){
-  const c = C(), unpaid = S.data.invoices.filter(i=>i.status==='sent' && balance(i)>0);
-  const bands = [
-    { k:'due', l:'Not yet due', fn:i=>!overdueDays(i), quick:'unpaid', late:false },
-    { k:'d30', l:'1–30 days late', fn:i=>overdueDays(i)>=1 && overdueDays(i)<=30, quick:'overdue', late:false },
-    { k:'d60', l:'31–60 days late', fn:i=>overdueDays(i)>30 && overdueDays(i)<=60, quick:'overdue', late:true },
-    { k:'d61', l:'60+ days late', fn:i=>overdueDays(i)>60, quick:'overdue', late:true }
-  ];
-  const cell = (list, quick, ent, late, label) => {
-    const amt = sum(list, balance);
-    if(!list.length) return `<td class="num"><span class="zero">–</span></td>`;
-    return `<td class="num"><button type="button" class="cell-link ${late?'is-late':''}" data-act="go" data-a="#/invoices?quick=${quick}${ent?'&entity='+ent:''}" aria-label="${esc(label)}: ${money(amt)}, ${plural(list.length,'invoice')}. Open invoices">${money0(amt)}</button></td>`;
-  };
-  const row = (name, ent, L) => `<tr><th scope="row" class="medium" style="text-align:start">${name}</th>
-    ${bands.map(b=>cell(L.filter(b.fn), b.quick, ent, b.late, `${ent?ENTITIES[ent].short:'All companies'}, ${b.l}`)).join('')}
-    ${cell(L, 'unpaid', ent, false, `${ent?ENTITIES[ent].short:'All companies'}, total unpaid`)}</tr>`;
-  const nextDue = unpaid.map(i=>i.due).filter(d=>diffDays(TODAY,d)>=0).sort()[0];
-  const soon = nextDue ? unpaid.filter(i=>i.due===nextDue) : [];
-  return `<section class="card" aria-labelledby="owed-h">
-    <div class="card-head"><div class="col"><h2 class="card-title" id="owed-h">Money owed to us</h2><span class="card-sub">Sent invoices with a balance, by how late they are</span></div><span class="grow"></span>${btn('Export CSV',{act:'exportCSV',a:'all',icon:'download',cls:'btn-sm',aria:'Export all invoices as CSV'})}</div>
-    <div class="tbl-wrap"><table class="tbl owed-tbl"><thead><tr><th>Company</th>${bands.map(b=>`<th class="num">${b.l}</th>`).join('')}<th class="num">Total unpaid</th></tr></thead>
-      <tbody>${Object.values(ENTITIES).map(E=>row(entBadge(E.id), E.id, unpaid.filter(i=>i.entity===E.id))).join('')}</tbody>
-      <tfoot>${row('Total', '', unpaid)}</tfoot>
-    </table></div>
-    <div class="owed-foot">
-      <span>Received in ${MON[+TODAY.slice(5,7)-1]} <b>${money0(c.paidOct)}</b></span>
-      <span>Owed to vendors <button type="button" class="cell-link" data-act="go" data-a="#/vendor" aria-label="Owed to vendors: ${money(c.payOpenAmt)}. Open vendor payments"><b>${money0(c.payOpenAmt)}</b></button></span>
-      ${nextDue ? `<span>Next due ${esc(fmtDs(nextDue))} <b>${money0(sum(soon,balance))}</b> · ${plural(soon.length,'invoice')}</span>` : ''}
-    </div>
-  </section>`;
-}
 let ATT_SELECTABLE = [];
 function vOverview(){
   const c = C();
@@ -3419,7 +3435,6 @@ function vOverview(){
       </section>
       ${tsApprovalCard()}
     </div>
-    ${owedSection()}
   </div>`;
 }
 function tsWhen(r){
@@ -3431,8 +3446,8 @@ function tsWhen(r){
 }
 function tsRowAction(r, quiet){
   const fill = quiet ? '' : ' btn-primary';
-  if(r.status==='remind'){ const label = r.rem?'Ask again':'Send reminder'; return btn(label,{act:'openTsMail',a:r.pl.id,b:r.per.id,cls:'btn-xs'+fill,icon:'mail',aria:`${label} — ${consOf(r.pl).name}`}); }
-  if(r.status==='approval') return btn('Review hours',{act:'startBatch',a:r.per.id,cls:'btn-xs'+fill,icon:'check',aria:`Review timesheet hours for ${consOf(r.pl).name}`});
+  if(r.status==='remind' && !['completed','upcoming'].includes(collectionState(r))){ const label = (r.rem || ['sent','remind'].includes(collectionState(r)))?'Send reminder':'Send request'; return btn(label,{act:'openTsMail',a:r.pl.id,b:r.per.id,cls:'btn-xs'+fill,icon:'mail',aria:`${label} — ${consOf(r.pl).name}`}); }
+  if(r.status==='approval') return btn('Create invoice',{act:'startBatch',a:r.per.id,b:r.pl.id,cls:'btn-xs'+fill,icon:'check',aria:`Create invoice for ${consOf(r.pl).name}`});
   if(r.status==='approved') return btn('View invoice',{act:'openInv',a:r.invoice.id,cls:'btn-xs',icon:'eye',aria:`View invoice for ${consOf(r.pl).name}`});
   if(r.status==='blocked') return btn('Fix placement',{act:'openPlacement',a:r.pl.id,cls:'btn-xs',aria:`Fix placement for ${consOf(r.pl).name}`});
   return '';
@@ -3623,7 +3638,7 @@ function vInvoices(){
   const selIds = Object.keys(f.sel).filter(k=>f.sel[k] && iv(k));
   const sendable = selIds.filter(id=>iv(id).status==='verified');
   return `<div class="page">
-    ${pageHead('Invoices & payments','Find any invoice, see where it is in its lifecycle, and take the next step. Invoice status and payment status are tracked separately.',
+    ${pageHead('Invoice Overview','Find any invoice, see where it is in its lifecycle, and take the next step. Invoice status and payment status are tracked separately.',
       btn('Export CSV',{act:'exportCSV',icon:'download'}) + btn('Start invoice batch',{act:'go',a:'#/batch',cls:'btn-primary',icon:'plus'}))}
     ${flowStrip(f.quick==='ready'||f.status==='verified'?'send':(f.pay||f.dueFilter||['unpaid','overdue','partial','paid'].includes(f.quick))?'pay':'')}
     <section class="card" aria-label="Invoice list">
@@ -3755,7 +3770,7 @@ function batchStep1(){
   return `<div class="card-body col gap16" style="padding-top:20px">
     <div class="form-grid">
       ${field('Client', sel('b-client','ui.batch.client',b.client,[['','Select a client…'],...S.data.clients.filter(x=>x.status==='active').map(x=>[x.id,x.name])]), { for:'b-client', req:true })}
-      ${field('Billing period', sel('b-period','ui.batch.period',b.period,[['', c?'Select a billing period…':'Select a client first'],...periods.map(p=>[p.id, p.label+' — '+periodState(p).st[0]])],{disabled:!c}), { for:'b-period', req:true, help: c?`Generated from the client’s billing calendar: ${esc(ruleText(c.rule))}. <a data-act="go" data-a="#/calendars">View calendar</a>`:'Periods are generated automatically from each client’s billing calendar.' })}
+      ${field('Billing period', sel('b-period','ui.batch.period',b.period,[['', c?'Select a billing period…':'Select a client first'],...periods.map(p=>[p.id, p.label+' — '+periodState(p).st[0]])],{disabled:!c}), { for:'b-period', req:true, help: c?`${c.rule?`From the client’s billing calendar: ${esc(ruleText(c.rule))}.`:'This client has no billing periods yet.'} <a data-act="openRule" data-a="${c.id}">Billing setup</a>`:'Periods are generated automatically from each client’s billing calendar.' })}
     </div>
     ${c ? `<div class="box soft"><div class="section-t" style="margin-bottom:10px">${ic('fileCheck',16)}Client billing prerequisites</div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
@@ -3974,11 +3989,11 @@ function vVendor(){
             due:`<span class="small">${fmtD(p.due)}</span>${p.status==='Overdue'?`<div class="xs" style="color:var(--danger);font-weight:600">${p.late} d late</div>`:''}`,
             payable:`${p.payMissing&&!p.rec?'<span class="diff">Pay rate missing</span>':money(p.amount)}${p.partial?`<div class="xs muted">${money(p.paid)} paid · ${money(p.remaining)} left</div>`:''}`,
             clientPay:i.status==='sent'?badge(payStatus(i)==='Paid'?'Client Payment Received':'Client: '+payStatus(i),PS_TONE[payStatus(i)]):'<span class="xs muted">Invoice not sent</span>',
-            vendorPay:`<span class="col gap4">${badge(p.vps==='Paid'?'Vendor Payout Completed':p.vps==='Confirmation Pending'?'Vendor Payment Confirmation Pending':p.vps,PO_TONE[p.vps])}${p.status!=='Paid'?badge(p.status,PO_TONE[p.status],'nodot'):''}</span>`,
+            vendorPay:`<span class="col gap4">${p.partial||!p.rec?badge(i.vendorDecision?.status||"Pending approval",i.vendorDecision?.status==="Approved"?"success":i.vendorDecision?"danger":"warning"):""}${badge(p.vps==='Paid'?'Vendor Payout Completed':p.vps==='Confirmation Pending'?'Vendor Payment Confirmation Pending':p.vps,PO_TONE[p.vps])}${p.status!=='Paid'?badge(p.status,PO_TONE[p.status],'nodot'):''}</span>`,
             payDate:`<span class="small">${p.rec?fmtD(p.rec.paid):'—'}</span>`,
             confirmStatus:p.rec?(p.confirm?badge('Sent','success'):badge('Pending','warning')):'—',
             confirmDate:`<span class="small">${p.confirm?fmtD(p.confirm):'—'}</span>`,
-            actions:`<div class="actions">${p.partial?btn('Record remaining',{act:'openPayout',a:i.id,cls:'btn-xs '+(p.status==='Overdue'?'btn-primary':''),icon:'out'}):!p.rec?btn('Record payout',{act:'openPayout',a:i.id,cls:'btn-xs '+(p.status==='Overdue'?'btn-primary':''),icon:'out'}): !p.confirm?undoBtn({ key:'conf-'+i.id, label:'Send confirmation', doneLabel:'Confirmation sent', icon:'mail', undoneMsg:'no confirmation was sent', run:()=>ACT.sendConfirm(i.id) }):btn('View',{act:'openInv',a:i.id,cls:'btn-xs btn-ghost'})}</div>`
+            actions:`<div class="actions">${p.partial||!p.rec?vendorDecisionControls(i,p):!p.confirm?undoBtn({ key:'conf-'+i.id, label:'Send confirmation', doneLabel:'Confirmation sent', icon:'mail', undoneMsg:'no confirmation was sent', run:()=>ACT.sendConfirm(i.id) }):btn('View',{act:'openInv',a:i.id,cls:'btn-xs btn-ghost'})}</div>`
           };
           if(!useDt) return Object.values(cells).map((h,idx)=>`<td${idx===6?' class="num tnum medium"':''}>${h}</td>`).join('');
           return DT.resolve(tid).layout.order.map(id=>DT.resolve(tid).layout.visible[id]===false?'':`<td data-col="${id}"${id==='payable'?' class="num tnum medium"':''}>${cells[id]||''}</td>`).join('');
@@ -3992,94 +4007,73 @@ function vVendor(){
 }
 
 /* 9.5b Consultant timesheets */
+function orderTimesheetActions(rows){
+  const rank = r => r.status==='remind' ? (canRequestTs(r) ? (r.rem?0:1) : 4)
+    : ({approval:2,blocked:3,approved:5,waiting:6})[r.status];
+  const first=[], rest=[], seen=new Set();
+  const sorted=rows.slice().sort((a,b)=>rank(a)-rank(b) ||
+    (rank(a)<4 ? a.per.end.localeCompare(b.per.end) : 0));
+  for(const r of sorted){
+    const key=r.status==='remind' && r.rem ? 'followup' : r.status;
+    (seen.has(key)?rest:first).push(r);
+    seen.add(key);
+  }
+  return first.concat(rest);
+}
 function vTimesheets(){
-  const c = C(), f = S.ui.ts, list = filteredTimesheets();
+  const c = C(), f = S.ui.ts;
+  if(!Object.hasOwn(collectionTabs,f.status)) f.status='all';
+  const matches = filteredTimesheets();
+  const list = f.status==="all" ? orderTimesheetActions(matches) : matches;
   const pageSize = 10, pages = Math.max(1, Math.ceil(list.length/pageSize));
   if(f.page>pages-1) f.page = pages-1;
   const slice = list.slice(f.page*pageSize, f.page*pageSize+pageSize);
-  const remindHere = list.filter(r=>r.status==='remind').length;
-  const base = c.tsRows.filter(r => { const w = tsWho(r); return whoMatch(f.who, w.cid, w.vid); });
-  const n = s => base.filter(r=>r.status===s).length;
-  const opts = [
-    { v:'action', l:'Needs a person', c:n('approval')+n('remind') },
-    { v:'approval', l:'Approval required', c:n('approval') },
-    { v:'remind', l:'Reminder needed', c:n('remind') },
-    { v:'approved', l:'Approved', c:n('approved') },
-    { v:'all', l:'All', c:base.length }
-  ];
+  const remindHere = list.filter(canRequestTs).length;
+  const base = filteredTimesheets('all');
+  const opts = Object.entries(collectionTabs).map(([v,[l]])=>({
+    v,l,c:v==='all'?base.length:base.filter(r=>collectionState(r)===v).length
+  }));
   return `<div class="page">
-    ${pageHead('Consultant timesheets','Every consultant, client and billing period. Send a reminder when the timesheet is missing. Review the hours when a timesheet is in and the invoice is not created yet.',
+    ${pageHead('Consultant timesheets','Requests open the day after each billing period ends. Timesheets are due three days after period end.',
       btn(remindHere?`Remind all (${remindHere})`:'Remind all',{act:'tsRemindMissing',cls:'btn-primary',icon:'mail',disabled:!remindHere,aria:remindHere?`Send a timesheet reminder to ${plural(remindHere,'consultant')} in this list`:'No timesheets in this list are waiting for a reminder'}))}
     ${flowStrip('batch')}
-    ${invoiceMetrics(true)}
     <section class="card">
+      <details class="small" style="padding:14px 18px;border-bottom:1px solid var(--divider)">
+        <summary style="cursor:pointer;font-weight:600">How timesheet actions work</summary>
+        <dl style="display:grid;grid-template-columns:auto 1fr;gap:10px;line-height:1.5">
+          <dt>Send request</dt><dd>Review the first email after the billing period closes.</dd>
+          <dt>Send reminder</dt><dd>Follow up on a missing timesheet. Check the last contact date before sending again.</dd>
+          <dt>Remind all</dt><dd>Request missing timesheets or follow up across all filtered pages. Excludes rows already contacted today.</dd>
+          <dt>Fix placement</dt><dd>Correct missing placement details before continuing.</dd>
+          <dt>Create invoice</dt><dd>Open billing with the received timesheet selected. Review hours before creating the invoice.</dd>
+          <dt>View invoice</dt><dd>Open the invoice linked to this period.</dd>
+          <dt>History</dt><dd>Check request dates, recipient and receipt details. Upcoming periods have no request action yet.</dd>
+        </dl>
+        Emails are simulated in this prototype.
+      </details>
       <div class="toolbar" style="padding-top:14px;flex-wrap:wrap">
-        <label class="search">${ic('search',16)}<input type="search" id="ts-q" data-model="ui.ts.q" data-live="input" value="${esc(f.q||'')}" placeholder="Consultant, client, or period" aria-label="Search timesheets"></label>
+        <label class="search">${ic('search',16)}<input type="search" id="ts-q" data-model="ui.ts.q" data-live="input" value="${esc(f.q||'')}" placeholder="Consultant, client, vendor or period" aria-label="Search timesheets"></label>
         ${whoPick('ts-who','ui.ts.who',f.who||'',c.tsRows.map(r=>r.pl.client),c.tsRows.map(r=>tsWho(r).vid),'Filter by client or vendor')}
-        ${seg('Timesheet status','ui.ts.status',opts,f.status)}
+        <div style="flex:1 0 100%;min-width:0;overflow-x:auto">${seg('Timesheet status','ui.ts.status',opts,f.status)}</div>
       </div>
-      ${slice.length?`<div class="tbl-wrap"><table class="tbl" style="min-width:980px"><thead><tr><th>Consultant</th><th>Client</th><th>Billing period</th><th>Timesheet</th><th>Status</th><th>Reminder</th><th class="right">Action</th></tr></thead><tbody>
+      ${slice.length?`<div class="tbl-wrap"><table class="tbl" style="min-width:980px"><thead><tr><th>Consultant</th><th>Client</th><th>Billing period</th><th>Request / deadline</th><th>Collection status</th><th>Last contact</th><th class="right">Action</th></tr></thead><tbody>
         ${slice.map(r=>{
           const person = consOf(r.pl), client = cl(r.pl.client), vendor = vendorOf(r.pl);
           return `<tr>
             <td><span class="col"><span class="medium">${esc(person.name)}</span><span class="xs muted">${esc(r.pl.id)} · ${vendor.direct?'Direct':'via '+esc(vendor.name)}</span></span></td>
             <td class="small">${esc(client.name)}</td>
             <td class="small nowrap">${esc(r.per.label)}</td>
-            <td class="small">${esc(tsWhen(r))}</td>
-            <td>${badge(r.label, r.tone)}</td>
-            <td class="small">${r.rem?`Asked ${fmtD(r.rem.date)}${r.rem.count>1?` · ${r.rem.count} times`:''}`:'<span class="muted">Not asked</span>'}</td>
-            <td><div class="actions">${tsRowAction(r)}</div></td>
+            <td class="small nowrap">Opens ${fmtD(addDays(r.per.end,1))}<br>Due ${fmtD(addDays(r.per.end,3))}</td>
+            <td>${collectionPicker(r)}<div class="xs muted">${esc(tsWhen(r))}</div></td>
+            <td class="small">${r.rem?fmtD(r.rem.date)+' ? '+plural(r.rem.count||1,'request'):'Not sent'}</td>
+            <td><div class="actions">${tsRowAction(r)}${btn('History',{act:'collectionHistory',a:r.id,cls:'btn-xs',icon:'clock'})}</div></td>
           </tr>`;
         }).join('')}
       </tbody></table></div>${pager(list.length, f.page, pageSize, 'ts')}`
         : `<div style="border-top:1px solid var(--divider)">${emptyState(f.q?'No timesheets match':'Nothing in this view', f.q?'Try another name or clear the search.':'Switch the status filter to see other periods.','','neutral')}</div>`}
-      <div class="card-foot"><span>A reminder goes to the consultant. Approval means the hours are confirmed and an invoice exists.</span></div>
+      <div class="card-foot"><span>Manual changes update collection tracking only. They never send email, upload timesheets or create invoices.</span></div>
     </section>
   </div>`;
-}
-
-/* 9.7 Clients (Screen 06) */
-function vClients(){
-  let list = S.data.clients.filter(c=>{ const q = S.ui.cli.q.toLowerCase(); return !q || (c.name+c.prefix).toLowerCase().includes(q); });
-  const ready = c => { const a = []; if(!c.recipients.some(r=>r.email)) a.push('Invoice recipient'); if(c.po==='required'&&!c.poNumber) a.push('PO number'); if(!c.rule) a.push('Billing cycle'); return a; };
-  const tid = 'clients';
-  const sort = window.DT && DT.getSort(tid);
-  if(sort){
-    const dir = sort.dir==='desc'?-1:1;
-    list = list.slice().sort((a,b)=>{
-      const av = sort.id==='contact'?(a.contact.name||''):a.name, bv = sort.id==='contact'?(b.contact.name||''):b.name;
-      return av.localeCompare(bv)*dir;
-    });
-  }
-  const useDt = window.DT && DT.configs[tid];
-  const row = c => {
-    const r = ready(c), n = S.data.placements.filter(p=>p.client===c.id && plStatus(p)[0]!=='Ended').length; const prim = c.recipients.find(x=>x.primary)||c.recipients[0];
-    const cycleTxt = ruleText(c.rule), emailTxt = prim?prim.email:'—', missTxt = r.join(', ');
-    const cells = {
-      client:`<span class="medium cell-trunc" title="${esc(c.name)}">${esc(c.name)}</span>`,
-      contact:`<span class="small cell-trunc" title="${esc(c.contact.name||'—')}">${esc(c.contact.name||'—')}</span>`,
-      cycle:`<span class="small cell-trunc" title="${esc(cycleTxt)}">${esc(cycleTxt)}</span>`,
-      terms:`<span class="nowrap cell-trunc" title="${esc(termsText(c))}">${esc(termsText(c))}</span>`,
-      prefix:`<span class="mono cell-trunc" style="color:var(--danger)" title="${esc(c.prefix)}">${esc(c.prefix)}</span>`,
-      recipient:`<div class="cell-2"><span class="small" title="${esc(emailTxt)}">${esc(emailTxt)}</span>${c.recipients.length>1?`<span class="s">+${c.recipients.length-1} more</span>`:''}</div>`,
-      po: c.po==='required'?badge('Required','warning','nodot'):c.po==='optional'?badge('Optional','neutral','nodot'):badge('Not required','neutral','nodot'),
-      placements:`<a data-act="go" data-a="#/placements" class="small">${n}</a>`,
-      readiness: r.length?`<span title="Missing ${esc(missTxt)}">${badge('Incomplete','danger')}</span>`:badge('Ready','success'),
-      actions:`<div class="actions">${btn('Edit',{act:'openClient',a:c.id,cls:'btn-xs'})}${rowMenu('cl-'+c.id,[{label:'Edit client',icon:'edit',act:'openClient',a:c.id},{label:'View billing calendar',icon:'calendar',act:'go',a:'#/calendars?client='+c.id},{label:'Edit billing rule',icon:'settings',act:'openRule',a:c.id}])}</div>`
-    };
-    if(!useDt) return Object.values(cells).map(h=>`<td>${h}</td>`).join('');
-    return DT.resolve(tid).layout.order.map(id => DT.resolve(tid).layout.visible[id]===false?'':`<td data-col="${id}">${cells[id]||''}</td>`).join('');
-  };
-  const head = useDt
-    ? `<tr>${DT.th(tid,'client','Client')}${DT.th(tid,'contact','Primary contact')}${DT.th(tid,'cycle','Billing cycle')}${DT.th(tid,'terms','Payment terms')}${DT.th(tid,'prefix','Invoice prefix')}${DT.th(tid,'recipient','Invoice recipient')}${DT.th(tid,'po','PO '+qmark('PO = Purchase order. “Required” means invoices cannot be verified without the client’s PO number.'))}${DT.th(tid,'placements','Active placements')}${DT.th(tid,'readiness','Billing readiness')}${DT.th(tid,'actions','Actions','right')}</tr>`
-    : `<tr><th>Client</th><th>Primary contact</th><th>Billing cycle</th><th>Payment terms</th><th>Invoice prefix</th><th>Invoice recipient</th><th>PO</th><th>Active placements</th><th>Billing readiness</th><th class="right">Actions</th></tr>`;
-  return `<div class="page">
-    ${setupTabs()}
-    ${flowStrip('setup')}
-    ${pageHead('Clients','Company-level billing rules: billing cycle, payment terms, invoice numbering prefix, invoice recipients and PO requirements.', btn('Add client',{act:'openClient',a:'new',cls:'btn-primary',icon:'plus'}))}
-    <section class="card"><div class="toolbar" style="padding-top:16px"><label class="search">${ic('search',16)}<input type="search" id="cli-q" data-model="ui.cli.q" data-live="input" value="${esc(S.ui.cli.q)}" placeholder="Search clients" aria-label="Search clients"></label><span class="grow"></span><span class="xs muted">${plural(list.length,'client')}</span></div>
-      ${useDt?`<div style="padding:0 20px">${DT.toolbar(tid)}</div>`:''}
-      ${list.length?`${useDt?DT.wrapOpen(tid,'tbl-inv'):'<div class="tbl-wrap"><table class="tbl tbl-inv" style="min-width:1480px">'}${`<thead>${head}</thead><tbody>${list.map(c=>`<tr class="clickable" data-row="openClient" data-id="${c.id}" tabindex="0">${row(c)}</tr>`).join('')}</tbody>`}${useDt?DT.wrapClose():'</table></div>'}` : emptyState('No clients found','Try another search term.','', 'neutral')}</section></div>`;
 }
 
 /* 9.8 Consultants (Screen 05) — person-level only */
@@ -4198,15 +4192,15 @@ function vPlacements(){
 
 /* 9.10 Billing calendars (Screen 08) */
 function vCalendars(){
-  const f = S.ui.cal, list = S.data.periods.filter(p=>(f.client==='all'||p.client===f.client) && p.start<=addDays(TODAY,14)).sort((a,b)=>b.end.localeCompare(a.end)||a.client.localeCompare(b.client));
+  const f = S.ui.cal, list = S.data.periods.filter(p=>(f.client==='all'||p.client===f.client)).sort((a,b)=>b.end.localeCompare(a.end)||a.client.localeCompare(b.client));
   return `<div class="page">
     ${setupTabs()}
     ${flowStrip('setup')}
-    ${pageHead('Billing calendars','Each client has one recurrence rule, including the US 4-4-5 fiscal calendar. Billing periods are generated from it automatically — no manual entry each month.', btn('Add or change billing rule',{act:'openRule',cls:'btn-primary',icon:'plus'}))}
+    ${pageHead('Billing calendars','Each client has one billing cycle. Set it once and create several billing periods in one step — no typing dates month by month.', btn('Add or change billing rule',{act:'openRule',cls:'btn-primary',icon:'plus'}))}
     <section class="grid g-3">${S.data.clients.map(c=>{ const nxt = S.data.periods.filter(p=>p.client===c.id && p.start>TODAY).sort((a,b)=>a.start.localeCompare(b.start))[0]; const curp = S.data.periods.find(p=>p.client===c.id && p.start<=TODAY && p.end>=TODAY);
-      return `<div class="rule-card"><div class="row"><span class="medium grow">${esc(c.name)}</span>${btn('Edit rule',{act:'openRule',a:c.id,cls:'btn-xs btn-ghost',icon:'edit'})}</div><span class="small">${esc(ruleText(c.rule))}</span>
+      return `<div class="rule-card"><div class="row"><span class="medium grow">${esc(c.name)}</span>${btn('Billing setup',{act:'openRule',a:c.id,cls:'btn-xs btn-ghost',icon:'edit'})}</div><span class="small">${esc(ruleText(c.rule))}</span>
       <div class="kv" style="gap:8px 14px"><div><dt>Current period</dt><dd class="small">${curp?esc(curp.label):'—'}</dd></div><div><dt>Next generated</dt><dd class="small">${nxt?esc(nxt.label):'—'}</dd></div></div>
-      <span class="xs muted">${termsText(c)} · Configured for 2026, periods roll forward automatically</span></div>`; }).join('')}</section>
+      <span class="xs muted">${termsText(c)} · Add more periods from Billing setup</span></div>`; }).join('')}</section>
     <section class="card"><div class="card-head" style="padding-bottom:12px"><div class="col"><h2 class="card-title">Billing periods</h2><span class="card-sub">Expected hours = working days (Mon–Fri) × 8 h. Public holidays are not deducted yet.</span></div><span class="grow"></span>${assume(9,'Holiday handling')}</div>
       <div class="toolbar">${seg('Client','ui.cal.client',[{v:'all',l:'All clients'},...S.data.clients.map(c=>({v:c.id,l:c.name}))],f.client)}</div>
       ${window.DT?`<div style="padding:0 20px">${DT.toolbar('calendars')}</div>`:''}
@@ -4718,7 +4712,7 @@ function vVendorDocs(){
   </div>`;
 }
 
-const VIEWS = { reports:vReports, overview:vOverview, timesheets:vTimesheets, batch:vBatch, verify:vVerify, invoices:vInvoices, vendor:vVendor, vendordocs:vVendorDocs, clients:vClients, consultants:vConsultants, placements:vPlacements, calendars:vCalendars, templates:vTemplates, module:vModule };
+const VIEWS = { reports:vReports, overview:vOverview, timesheets:vTimesheets, batch:vBatch, verify:vVerify, invoices:vInvoices, vendor:vVendor, vendordocs:vVendorDocs, consultants:vConsultants, placements:vPlacements, calendars:vCalendars, templates:vTemplates, module:vModule };
 
 /* ---------- 10. Drawers & dialogs ---------- */
 function renderOverlay(){
@@ -4839,13 +4833,15 @@ function dInvoice(d){
 }
 
 /* 10.2 Client form drawer (Screen 06) */
+const CLIENT_TERMS = [30,40,45,50,60];
+const termsOk = f => f.terms!=='other' || (Number.isInteger(+f.termsOther) && +f.termsOther>=1 && +f.termsOther<=365);
 function dClient(d){
-  const f = d.f, isNew = d.id==='new', t = f.tried, prev = genPeriods(f.rule, TODAY, addDays(TODAY,120)).slice(0,3);
+  const f = d.f, isNew = d.id==='new', t = f.tried;
   const prefixErr = t && (!/^[A-Z0-9]{2,6}$/.test(f.prefix||'') ? 'Use 2–6 capital letters or digits.' : S.data.clients.some(c=>c.prefix===f.prefix && c.id!==d.id) ? 'Prefix already used by another client.' : '');
   const recErr = t && !f.recipients.some(r=>EMAIL_RE.test((r.email||'').trim()));
   const rowErr = recipientErrors(f.recipients, t);
   const contactErr = (f.contact.email||'').trim() && !EMAIL_RE.test(f.contact.email.trim()) ? 'Enter a valid email address.' : '';
-  return `${dhead(isNew?'Add client':'Edit client — '+esc(f.name), 'Settings here control billing periods, invoice numbers, due dates, recipients and PO checks.')}
+  return `${dhead(isNew?'Add client':'Edit client — '+esc(f.name), isNew?'Add the company first. You set up its billing calendar on the next page.':'Company, invoice, recipient and PO details.')}
   <div class="drawer-body" id="drawer-body" data-keep-scroll>
     ${formLegend()}
     <fieldset class="fieldset"><legend>Company</legend><div class="form-grid">
@@ -4853,23 +4849,16 @@ function dClient(d){
       ${field('Billing address', inp('cf-addr','ui.drawer.f.address',f.address), { for:'cf-addr', cls:'span2' })}
       ${agreementField(f,"msaFile","Upload MSA (Master Service Agreement)")}
     </div></fieldset>
-    <fieldset class="fieldset"><legend>Billing rules</legend>
-      <div class="field"><span class="lbl-txt">Billing cycle <span class="req">*</span></span><div class="radio-cards" role="radiogroup" aria-label="Billing cycle">${CYCLE_TYPES.map(v=>`<label class="radio-card"><input type="radio" name="cf-cycle" value="${v}" data-model="ui.drawer.f.rule.type" data-live="change" ${f.rule.type===v?'checked':''}><span class="col"><span class="medium">${CYCLE_LABEL[v]}</span><span class="xs muted">${CYCLE_HINT[v]}</span></span></label>`).join('')}</div></div>
+    <fieldset class="fieldset"><legend>Invoice settings</legend>
       <div class="form-grid">
-        ${f.rule.type==='custom'?field('Period starts on day', inp('cf-day','ui.drawer.f.rule.day',f.rule.day||1,{type:'number',min:1,max:28,live:'change',attrs:'data-num'}), { for:'cf-day', req:true, help:'Period ends the day before, next month' }):''}
-        ${f.rule.type==='weekly'||f.rule.type==='biweekly'?field('First period starts', inp('cf-anc','ui.drawer.f.rule.anchor',f.rule.anchor||TODAY,{type:'date',live:'change'}), { for:'cf-anc', req:true }):''}
-        ${f.rule.type==='fiscal445'?field('Week pattern', sel('cf-pat','ui.drawer.f.rule.pattern',f.rule.pattern||'445',[['445','4-4-5 · long period at quarter end'],['454','4-5-4 · US retail calendar'],['544','5-4-4 · long period at quarter start']]), { for:'cf-pat', req:true, help:'Each quarter is 13 weeks. A 53rd week is added to the last period when needed.' }):''}
-        ${f.rule.type==='fiscal445'?field('Fiscal year starts', inp('cf-fy','ui.drawer.f.rule.fyStart',f.rule.fyStart||FISCAL_DEFAULT_START,{type:'date',live:'change'}), { for:'cf-fy', req:true, help:'US calendars usually start on the Sunday nearest 1 February. Later years keep this weekday.' }):''}
-        ${field('Payment terms', sel('cf-terms','ui.drawer.f.terms',String(f.terms),[['30','Net 30'],['45','Net 45'],['60','Net 60'],['other','Other…']]), { for:'cf-terms', req:true, help:'Due date = invoice date + terms' })}
-        ${f.terms==='other'?field('Specify terms', inp('cf-tot','ui.drawer.f.termsOther',f.termsOther,{ph:'e.g. Net 90, or 15th of following month',err:t&&!f.termsOther}), { for:'cf-tot', req:true, err:t&&!f.termsOther?'Describe the payment terms.':'' }):''}
-        ${field('Invoice number prefix', inp('cf-pre','ui.drawer.f.prefix',f.prefix,{err:prefixErr,live:'change',attrs:'maxlength="6" style="text-transform:uppercase"'}), { for:'cf-pre', req:true, err:prefixErr, help: f.prefix?'Example: '+esc((f.prefix||'').toUpperCase())+'-1026-001':'' })}
-        ${field('Timesheet due date', inp('cf-tsdue','ui.drawer.f.tsDueDate',f.tsDueDate||TODAY,{type:'date',live:'change',err:t&&!f.tsDueDate}), { for:'cf-tsdue', req:true, err:t&&!f.tsDueDate?'Choose the date when the timesheet is expected.':'', help:'When you expect to receive the timesheet. Used to start timesheet approval automation.' })}
+        ${field('Payment terms', sel('cf-terms','ui.drawer.f.terms',String(f.terms),[...CLIENT_TERMS.map(n=>[String(n),'Net '+n]),['other','Other…']]), { for:'cf-terms', req:true, help:'Due date = invoice date + terms' })}
+        ${f.terms==='other'?field('Number of days', inp('cf-tot','ui.drawer.f.termsOther',f.termsOther,{type:'number',min:1,max:365,step:1,ph:'e.g. 90',err:t&&!termsOk(f)}), { for:'cf-tot', req:true, err:t&&!termsOk(f)?'Enter a whole number of days from 1 to 365.':'' }):''}
+        ${field('Invoice prefix', inp('cf-pre','ui.drawer.f.prefix',f.prefix,{err:prefixErr,live:'change',attrs:'maxlength="6" style="text-transform:uppercase"'}), { for:'cf-pre', req:true, err:prefixErr, help: f.prefix?'Example: '+esc((f.prefix||'').toUpperCase())+'-1026-001':'2–6 letters or digits, used in invoice numbers' })}
       </div>
-      <div class="box soft"><div class="xs muted" style="margin-bottom:6px">Next periods generated by this rule</div><div class="mini-periods">${prev.map(p=>`<span>${esc(periodLabel(p,f.rule))}</span>`).join('')||'<span>Choose a rule</span>'}</div></div>
     </fieldset>
     <fieldset class="fieldset"><legend>Invoice recipients</legend>
       <span class="help" style="margin-top:-6px">The primary recipient is always prefilled in “To”. Each other recipient can be pre-selected as To or CC, or left to choose per email. Each address can be used once (not case-sensitive). ${assume(7,'Recipient rules')}</span>
-      ${f.recipients.map((r,k)=>`<div class="col gap4" style="${k?'border-top:1px solid var(--divider);padding-top:10px':''}"><div class="row wrap" style="align-items:flex-end"><div class="field grow" style="flex:2 1 210px">${k===0?'<label for="cf-r0">Email <span class="req" aria-hidden="true">*</span></label>':''}${inp('cf-r'+k,'ui.drawer.f.recipients.'+k+'.email',r.email,{ph:'demo28@example.com',err:rowErr[k]||(recErr&&k===0?'x':''),live:'change',req:k===0})}</div><div class="field" style="flex:1 1 130px">${k===0?'<label for="cf-rn0">Contact name <span class="opt">(Optional)</span></label>':''}${inp('cf-rn'+k,'ui.drawer.f.recipients.'+k+'.name',r.name||'',{ph:'e.g. Priya Shah'})}</div><div class="field" style="flex:1 1 130px">${k===0?'<label for="cf-rl0">Label <span class="opt">(Optional)</span></label>':''}${inp('cf-rl'+k,'ui.drawer.f.recipients.'+k+'.label',r.label,{ph:'e.g. Accounts payable'})}</div><div class="field" style="flex:0 0 140px">${k===0?'<label for="cf-rr0">Email role <span class="opt">(Optional)</span></label>':''}${sel('cf-rr'+k,'ui.drawer.f.recipients.'+k+'.role',r.primary?'to':(r.role||''),[['','Choose per email'],['to','To'],['cc','CC']],{disabled:!!r.primary,aria:'Email role for recipient '+(k+1)})}</div><label class="check small" style="height:38px;align-items:center"><input type="radio" name="cf-prim" ${r.primary?'checked':''} data-act="setPrimary" data-a="${k}">Primary</label>${f.recipients.length>1?`<button type="button" class="kebab" data-act="removeRecipient" data-a="${k}" aria-label="Remove recipient">${ic('trash',16)}</button>`:''}</div>${rowErr[k]?`<span class="err" id="cf-r${k}-err">${ic('alertCircle',13,2)}${esc(rowErr[k])}</span>`:''}</div>`).join('')}
+      ${f.recipients.map((r,k)=>`<div class="col gap4" style="${k?'border-top:1px solid var(--divider);padding-top:10px':''}"><div class="row wrap" style="align-items:flex-end"><div class="field grow" style="flex:2 1 210px">${k===0?'<label for="cf-r0">Email <span class="req" aria-hidden="true">*</span></label>':''}${inp('cf-r'+k,'ui.drawer.f.recipients.'+k+'.email',r.email,{ph:'ap@client.com',err:rowErr[k]||(recErr&&k===0?'x':''),live:'change',req:k===0})}</div><div class="field" style="flex:1 1 130px">${k===0?'<label for="cf-rn0">Contact name <span class="opt">(Optional)</span></label>':''}${inp('cf-rn'+k,'ui.drawer.f.recipients.'+k+'.name',r.name||'',{ph:'e.g. Priya Shah'})}</div><div class="field" style="flex:1 1 130px">${k===0?'<label for="cf-rl0">Label <span class="opt">(Optional)</span></label>':''}${inp('cf-rl'+k,'ui.drawer.f.recipients.'+k+'.label',r.label,{ph:'e.g. Accounts payable'})}</div><div class="field" style="flex:0 0 140px">${k===0?'<label for="cf-rr0">Email role <span class="opt">(Optional)</span></label>':''}${sel('cf-rr'+k,'ui.drawer.f.recipients.'+k+'.role',r.primary?'to':(r.role||''),[['','Choose per email'],['to','To'],['cc','CC']],{disabled:!!r.primary,aria:'Email role for recipient '+(k+1)})}</div><label class="check small" style="height:38px;align-items:center"><input type="radio" name="cf-prim" ${r.primary?'checked':''} data-act="setPrimary" data-a="${k}">Primary</label>${f.recipients.length>1?`<button type="button" class="kebab" data-act="removeRecipient" data-a="${k}" aria-label="Remove recipient">${ic('trash',16)}</button>`:''}</div>${rowErr[k]?`<span class="err" id="cf-r${k}-err">${ic('alertCircle',13,2)}${esc(rowErr[k])}</span>`:''}</div>`).join('')}
       ${recErr?`<span class="err">${ic('alertCircle',13,2)}Add at least one valid invoice recipient email.</span>`:''}
       <div>${btn('Add recipient',{act:'addRecipient',cls:'btn-xs',icon:'plus'})}</div>
       ${(()=>{ const ok = f.recipients.filter(r=>EMAIL_RE.test((r.email||'').trim())), toL = ok.filter(r=>r.primary||r.role==='to'), ccL = ok.filter(r=>!r.primary&&r.role==='cc'), pick = ok.filter(r=>!r.primary&&!r.role), cEm = (f.contact.email||'').trim(), cAdd = EMAIL_RE.test(cEm) && !ok.some(r=>r.email.trim().toLowerCase()===cEm.toLowerCase());
@@ -4978,7 +4967,7 @@ function dPlacement(d){
   const st = plStatus(Object.assign({}, p, f, { client:c.id, bill:+f.bill||null, pay:+f.pay||null }));
   const inherited = termsText(c), termsOn = !!f.termsOn, termsDays = String(f.termsDays==null?'':f.termsDays), termsOk = ['15','30','45','60'].includes(termsDays);
   const termsPreview = termsOn && termsOk ? 'Net '+termsDays : inherited;
-  const freq = f.invoiceFrequency || c.rule.type, cycle = f.timesheetCycle || c.rule.type;
+  const freq = f.invoiceFrequency || c.rule?.type, cycle = f.timesheetCycle || c.rule?.type;
   const po = f.poNumber || c.poNumber || '', approval = f.rateApproval || 'pending';
   const unitOpts = [['hourly','Hourly'],['daily','Daily'],['monthly','Monthly'],['fixed','Fixed']];
   const cycleOpts = [['weekly','Weekly'],['biweekly','Biweekly'],['monthly','Monthly'],['custom','Custom'],['fiscal445','4-4-5 fiscal']];
@@ -5217,7 +5206,7 @@ function dVendor(d){
   const dirty = (f.email||'').trim()!==email || +f.terms!==+v.terms;
   const emailErr = f.tried && !EMAIL_RE.test((f.email||'').trim());
   const clients = [...new Set(row.activePlaces.map(p=>cl(p.client).name))];
-  const tabs = [['overview','Overview','briefcase'],['documents','Documents & agreements','file'],['subvendors','Sub-vendors','users'],['placements','Active placements','users'],['client','Client invoices','file']];
+  const tabs = [['overview','Overview','briefcase'],['documents','Documents & contracts','file'],['subvendors','Sub-vendors','users'],['placements','Active placements','users'],['client','Client invoices','file']];
   const counts = { subvendors:(v.children||[]).length, placements:row.activePlaces.length, client:invoices.length };
   const stat = (icon, n, label, to) => `<button type="button" class="vm-stat" data-act="vmTab" data-a="${to}"><span class="vm-stat-ic">${ic(icon,20,2)}</span><span class="col"><b>${n}</b><span>${label}</span></span>${ic('chevR',16,2)}</button>`;
   const about = row.activeCons.length
@@ -5564,7 +5553,7 @@ function mOnboard(m){
         : v && !v.direct ? `<div class="box soft">${kv([['Contact person',esc(v.contact||'—')],['Contact person email',esc(v.contactEmail||'—')],['Contact number',esc(v.phone||'—')],['Invoice recipient',esc(v.invoiceEmail||'—')],['Payout terms','Net '+v.terms],['Contact this employer?',v.contactPref==='no'?badge('No — do not contact','warning','nodot'):badge('Yes','success','nodot')]])}<div style="margin-top:8px">${btn('Edit employer',{act:'openEmployer',a:v.id,cls:'btn-xs',icon:'edit'})}</div></div>` : ''}
     </fieldset>
     <fieldset class="fieldset"><legend>3 · Placement & billing</legend><div class="form-grid">
-      ${field('Placed at (client)', sel('ob-c','ui.modal.f.client',f.client,[['','Select client…'],...S.data.clients.map(x=>[x.id,x.name])],{err:t&&!f.client}), { for:'ob-c', req:true, err:t&&!f.client?'Select the client.':'' })}
+      ${field('Placed at (client)', sel('ob-c','ui.modal.f.client',f.client,[['','Select client…'],...S.data.clients.filter(x=>x.status==='active').map(x=>[x.id,x.name])],{err:t&&!f.client}), { for:'ob-c', req:true, err:t&&!f.client?'Select the client.':'' })}
       ${field('Implementation manager', sel('ob-im','ui.modal.f.implementationManager',f.implementationManager||'',managerOpts()), { for:'ob-im', help:'Who looks after this consultant at the client.' })}
       ${field('Job title', inp('ob-t','ui.modal.f.title',f.title,{ph:'e.g. Data Engineer'}), { for:'ob-t' })}
       ${field('Start date', inp('ob-s','ui.modal.f.start',f.start,{type:'date',err:t&&!f.start,live:'change'}), { for:'ob-s', req:true, err:t&&!f.start?'Required.':'' })}
@@ -5624,24 +5613,6 @@ function mPreview(m){
   <div class="modal-foot"><span class="xs muted">Preview only. The PDF is compiled when the invoice is sent (simulated).</span><span class="grow"></span>${btn('Close',{act:'closeModal',cls:'btn-primary'})}</div>`;
 }
 
-/* 10.12 Billing rule (Billing calendars) */
-function mRule(m){
-  const f = m.f, c = cl(f.client), prev = f.type ? genPeriods(Object.assign({}, f, { day:+f.day||1 }), TODAY, addDays(TODAY, f.type==='fiscal445'?220:150)).slice(0, f.type==='fiscal445'?6:4) : [];
-  const dErr = f.tried && f.type==='custom' && !(+f.day>=1 && +f.day<=28);
-  return `${head('Billing rule', 'Configure once; periods are generated automatically.')}
-  <div class="modal-body">
-    ${field('Client', sel('rl-c','ui.modal.f.client',f.client,[['','Select client…'],...S.data.clients.map(x=>[x.id,x.name])]), { for:'rl-c', req:true })}
-    ${c?alertBox('neutral','info',`<span>Current rule: <b>${esc(ruleText(c.rule))}</b>. Saving replaces it for future periods. Periods that already have invoices are kept unchanged.</span>`):''}
-    <div class="field"><span class="lbl-txt">Frequency <span class="req">*</span></span><div class="radio-cards">${CYCLE_TYPES.map(v=>`<label class="radio-card"><input type="radio" name="rl-t" value="${v}" data-model="ui.modal.f.type" data-live="change" ${f.type===v?'checked':''}><span class="col"><span class="medium">${CYCLE_LABEL[v]}</span><span class="xs muted">${CYCLE_HINT[v]}</span></span></label>`).join('')}</div></div>
-    ${f.type==='custom'?field('Period starts on day of month', inp('rl-d','ui.modal.f.day',f.day,{type:'number',min:1,max:28,live:'change',err:dErr}), { for:'rl-d', req:true, err:dErr?'Choose a day from 1 to 28.':'', help:'Ends the day before in the following month — e.g. 22nd to 21st' }):''}
-    ${f.type==='weekly'||f.type==='biweekly'?field('First period starts', inp('rl-a','ui.modal.f.anchor',f.anchor,{type:'date',live:'change'}), { for:'rl-a', req:true }):''}
-    ${f.type==='fiscal445'?field('Week pattern', sel('rl-pat','ui.modal.f.pattern',f.pattern||'445',[['445','4-4-5 · long period at quarter end'],['454','4-5-4 · US retail calendar'],['544','5-4-4 · long period at quarter start']]), { for:'rl-pat', req:true, help:'US fiscal calendar: four quarters of 13 weeks. Periods stay on the same weekday. A 53rd week is added to the last period when the next year starts 53 weeks later.' }):''}
-    ${f.type==='fiscal445'?field('Fiscal year starts', inp('rl-fy','ui.modal.f.fyStart',f.fyStart||FISCAL_DEFAULT_START,{type:'date',live:'change',err:f.tried&&!f.fyStart}), { for:'rl-fy', req:true, err:f.tried&&!f.fyStart?'Choose the fiscal year start date.':'', help:'Default is 1 February 2026, a Sunday. Later years start on the same weekday nearest this date.' }):''}
-    <div class="box soft"><div class="xs muted" style="margin-bottom:8px">Preview — next periods this rule will generate</div><div class="mini-periods">${prev.map(p=>`<span>${esc(periodLabel(p,f))} · ${workdays(p.start,p.end)*8} h</span>`).join('')||'<span>Select a frequency</span>'}</div></div>
-  </div>
-  <div class="modal-foot"><span class="grow"></span>${btn('Cancel',{act:'closeModal'})}${btn('Save rule',{act:'saveRule',cls:'btn-primary',disabled:!f.client||!f.type})}</div>`;
-}
-
 /* 10.13 Prototype notes — screen index, assumptions, audit mapping */
 const SCREENS = [
   ['01','Staffing Billing & Invoices Overview','Actionable KPIs open filtered lists; attention list ranks blocked, overdue and missing work; one primary action.','go','#/overview'],
@@ -5649,7 +5620,7 @@ const SCREENS = [
   ['03','Invoice Verification Queue','Split into Blocked / Ready / Returned / Verified; discrepancies shown inline with the first issue.','go','#/verify'],
   ['04','Invoice History & Payments','Invoice status and payment status in separate columns; one contextual next action per row; filter chips.','go','#/invoices'],
   ['05','Consultants','Person-level data only; links to placements; billing readiness instead of duplicated rates.','go','#/consultants'],
-  ['06','Clients / Companies','Grouped billing rules, recipients, contact person and PO requirement; “Other” terms reveal a text field.','go','#/clients'],
+  ['06','Clients / Companies','Client list with status and change history; each client opens a page with details, billing calendar, documents, placements and invoices.','go','#/clients'],
   ['07','Placements Roster','Consultant → employer → client chain; source of truth for rates, template and timesheet format.','go','#/placements'],
   ['08','Billing Calendars','One recurrence rule per client with live preview; periods show timesheet and invoice coverage.','go','#/calendars'],
   ['09','Onboard New Consultant','Four sections; “Employed by” with company details; save-required vs billing-required fields.','openOnboard',''],
@@ -5744,9 +5715,9 @@ function mReminder(m){
         <label class="check"><input type="checkbox" data-model="ui.modal.f.toPrimary" data-live="change" ${f.toPrimary?'checked':''}><span>To: primary invoice recipient</span></label>
         <label class="check"><input type="checkbox" data-model="ui.modal.f.ccContact" data-live="change" ${f.ccContact?'checked':''}><span>CC: client contact person</span></label>
         <div class="form-grid">
-          ${field('Extra To', inp('rm-to','ui.modal.f.extraTo',f.extraTo||'',{ph:'demo29@example.com, demo30@example.com',err:e.extra}), { for:'rm-to', opt:true, err:e.extra, help:'Separate addresses with commas.' })}
-          ${field('Extra CC', inp('rm-cc','ui.modal.f.extraCc',f.extraCc||'',{ph:'demo31@example.com'}), { for:'rm-cc', opt:true })}
-          ${field('Extra BCC', inp('rm-bcc','ui.modal.f.extraBcc',f.extraBcc||'',{ph:'demo32@example.com'}), { for:'rm-bcc', opt:true })}
+          ${field('Extra To', inp('rm-to','ui.modal.f.extraTo',f.extraTo||'',{ph:'name@client.com, other@client.com',err:e.extra}), { for:'rm-to', opt:true, err:e.extra, help:'Separate addresses with commas.' })}
+          ${field('Extra CC', inp('rm-cc','ui.modal.f.extraCc',f.extraCc||'',{ph:'finance@client.com'}), { for:'rm-cc', opt:true })}
+          ${field('Extra BCC', inp('rm-bcc','ui.modal.f.extraBcc',f.extraBcc||'',{ph:'audit@company.com'}), { for:'rm-bcc', opt:true })}
         </div>
       </fieldset>
       <fieldset class="fieldset"><legend>Additional options</legend>
@@ -5952,14 +5923,14 @@ function mTsMail(m){
   const f = m.f, asked = S.data.reminders.find(r=>r.key===plId+'|'+perId);
   const bad = f.tried && !EMAIL_RE.test((f.to||'').trim());
   const subBad = f.tried && !(f.subject||'').trim();
-  return `${head(asked?'Ask again':'Ask for timesheet', `${esc(person.name)} · ${esc(per.label)}`)}
+  return `${head(asked?'Send reminder':'Send request', `${esc(person.name)} · ${esc(per.label)}`)}
   <div class="modal-body">
-    ${asked?`<p class="small muted" style="margin:0 0 12px">Last asked ${fmtD(asked.date)}.</p>`:''}
+    ${asked?`<p class="small muted" style="margin:0 0 12px">Last contacted ${fmtD(asked.date)}. ${asked.date===TODAY?'A message was already sent today. Sending again will create another reminder.':''}</p>`:''}
     ${field('To', inp('ts-to','ui.modal.f.to',f.to,{live:'change',err:bad}), { for:'ts-to', req:true, err:bad?'Enter the consultant’s email.':'' })}
     ${field('Subject', inp('ts-sub','ui.modal.f.subject',f.subject,{live:'change',err:subBad}), { for:'ts-sub', req:true, err:subBad?'Enter a subject.':'' })}
     ${field('Message', ta('ts-msg','ui.modal.f.msg',f.msg,{rows:5,live:'change'}), { for:'ts-msg' })}
   </div>
-  <div class="modal-foot"><span class="xs muted">Simulated — stays in this browser.</span><span class="grow"></span>${btn('Cancel',{act:'closeModal'})}${btn('Send request',{act:'sendTsMail',cls:'btn-primary',icon:'send'})}</div>`;
+  <div class="modal-foot"><span class="xs muted">Simulated — stays in this browser.</span><span class="grow"></span>${btn('Cancel',{act:'closeModal'})}${btn(asked?'Send reminder':'Send request',{act:'sendTsMail',cls:'btn-primary',icon:'send'})}</div>`;
 }
 const moveMinDate = p => S.data.invoices.filter(i=>i.placement===p.id).map(i=>pe(i.period).end).reduce((a,b)=>b>a?b:a, p.start);
 function mMove(m){
@@ -5973,7 +5944,7 @@ function mMove(m){
   return `${head('Move to new client', `${esc(con.name)} · ${esc(p.id)} at ${esc(from.name)}`)}
   <div class="modal-body col gap12">
     <div class="form-grid">
-      ${field('New client', sel('mv-cl','ui.modal.f.client',f.client,[['','Choose a client…'],...S.data.clients.filter(x=>x.id!==p.client).map(x=>[x.id,x.name])],{err:clientErr}), { for:'mv-cl', req:true, err:clientErr, help:`Not listed? <a data-act="go" data-a="#/clients" href="#/clients">Add it in Clients</a> first.` })}
+      ${field('New client', sel('mv-cl','ui.modal.f.client',f.client,[['','Choose a client…'],...S.data.clients.filter(x=>x.id!==p.client && x.status==='active').map(x=>[x.id,x.name])],{err:clientErr}), { for:'mv-cl', req:true, err:clientErr, help:`Not listed? <a data-act="go" data-a="#/clients" href="#/clients">Add it in Clients</a> first.` })}
       ${field('Implementation manager', sel('mv-im','ui.modal.f.manager',f.manager||'',managerOpts()), { for:'mv-im', help:'Who looks after this consultant at the new client.' })}
       ${field('First day at new client', inp('mv-d','ui.modal.f.date',f.date,{type:'date',live:'change',err:dateErr}), { for:'mv-d', req:true, err:dateErr })}
       ${field('Bill rate ($/hr)', inp('mv-b','ui.modal.f.bill',f.bill,{type:'number',step:'0.01',min:0,live:'change',err:billErr}), { for:'mv-b', req:true, err:billErr, help:'What the new client pays' })}
@@ -6105,7 +6076,7 @@ function mSchedule(m){
   </div>
   <div class="modal-foot"><span class="xs muted">Simulated — emails stay in this browser.</span><span class="grow"></span>${existing && !paid && existing.status==='active'?btn('Stop reminders',{act:'stopSchedule',a:i.id,icon:'ban'}):''}${btn('Cancel',{act:'closeModal'})}${btn(enabled?'Save & Activate':'Save',{act:'saveSchedule',cls:'btn-primary',icon:enabled?'send':'check',disabled:paid})}</div>`;
 }
-const MODALS = { audit:mAudit, email:mEmail, payment:mPayment, payout:mPayout, override:mOverride, onboard:mOnboard, preview:mPreview, rule:mRule, notes:mNotes, reminder:mReminder, employer:mEmployer, approval:mApproval, progress:mProgress, vdview:mVdView, editinv:mEditInv, tsmail:mTsMail, schedule:mSchedule, move:mMove };
+const MODALS = { audit:mAudit, email:mEmail, payment:mPayment, payout:mPayout, override:mOverride, onboard:mOnboard, preview:mPreview, notes:mNotes, reminder:mReminder, employer:mEmployer, approval:mApproval, progress:mProgress, vdview:mVdView, editinv:mEditInv, tsmail:mTsMail, schedule:mSchedule, move:mMove };
 
 /* ---------- 11. Rendering, routing, feedback ---------- */
 let HASH = (()=>{ try{ return location.hash || '#/overview'; }catch(e){ return '#/overview'; } })();
@@ -6160,7 +6131,7 @@ function onRoute(){
   if(ROUTE.path==='invoices'){ if(p.quick){ Object.assign(S.ui.inv,{ q:'', client:'', entity:'', period:'' }); applyQuick(p.quick); if(ENTITIES[p.entity]) S.ui.inv.entity = p.entity; } if(p.inv && iv(p.inv)) S.ui.drawer = { type:'inv', id:p.inv }; }
   if(ROUTE.path==='verify' && p.tab) S.ui.ver.tab = p.tab;
   if(ROUTE.path==='calendars' && p.client) S.ui.cal.client = p.client;
-  if(ROUTE.path==='timesheets' && p.status && ['action','approval','remind','approved','all'].includes(p.status)){ S.ui.ts.status = p.status; S.ui.ts.page = 0; }
+  if(ROUTE.path==='timesheets' && p.status && Object.hasOwn(collectionTabs,p.status)){ S.ui.ts.status = p.status; S.ui.ts.page = 0; }
   window.scrollTo(0,0);
   render();
   if(ROUTE.path.startsWith('employee-time') && window.innerWidth>=720){
@@ -6234,7 +6205,7 @@ function renderNow(){
   document.querySelectorAll('[data-keep-scroll]').forEach(el=>{ if(el.id) scrolls[el.id] = el.dataset.lockScroll!=null ? +el.dataset.lockScroll : el.scrollTop; });
   document.querySelectorAll('[data-keep-scroll-x][id]').forEach(el=>{ horizontal[el.id] = el.scrollLeft; });
   renderSide(); renderTop();
-  document.getElementById('view').classList.toggle('finance-view', ['overview','clients','consultants','placements','calendars','batch','verify','invoices','templates','vendor','vendordocs','timesheets','reports'].includes(ROUTE.path));
+  document.getElementById('view').classList.toggle('finance-view', ['overview','client','clients','consultants','placements','calendars','batch','verify','invoices','templates','vendor','vendordocs','timesheets','reports'].includes(ROUTE.path));
   document.getElementById('view').innerHTML = (VIEWS[ROUTE.path]||vOverview)();
   window.financeTabs?.(); renderOverlay(); applySideMode(); positionMenu(); positionVdDrop(); kokonutAfter(); vmPad();
   Object.entries(scrolls).forEach(([id,t])=>{ const el = document.getElementById(id); if(el) el.scrollTop = t; });
@@ -6332,15 +6303,13 @@ function modelHooks(path, val){
   /* Type switch updates subject/body only — keep To/CC/BCC/extra the user already chose. */
   if(m && m.type==='email' && path==='ui.modal.f.type') Object.assign(m.f, emailDefaults(iv(m.id), val));
   if(m && m.type==='email' && path==='ui.modal.f.from') m.f.bcc = 'accounts@'+ENTITIES[val].from.split('@')[1];
-  if(m && m.type==='rule' && path==='ui.modal.f.client'){ const c = cl(val); if(c) Object.assign(m.f, { type:c.rule.type, day:c.rule.day||22, anchor:c.rule.anchor||TODAY, pattern:c.rule.pattern||'445', fyStart:c.rule.fyStart||FISCAL_DEFAULT_START }); }
-  if(path==='ui.drawer.f.rule.type'){ const r = S.ui.drawer.f.rule; if(val==='custom' && !r.day) r.day = 22; if((val==='weekly'||val==='biweekly') && !r.anchor) r.anchor = TODAY; if(val==='fiscal445'){ r.pattern = r.pattern||'445'; r.fyStart = r.fyStart||FISCAL_DEFAULT_START; } }
-  if(path==='ui.modal.f.type' && m && m.type==='rule' && val==='fiscal445'){ m.f.pattern = m.f.pattern||'445'; m.f.fyStart = m.f.fyStart||FISCAL_DEFAULT_START; }
+  if(m && m.type==='rule') window.ruleHooks(path, val, m.f);
   if(path==='settings.numFormat') toast('Invoice numbers now use the '+(val==='mmyy'?'MM/YY':'client prefix')+' format','info');
 }
 
 /* ---------- 12. Actions ---------- */
 const ACT = {};
-ACT.removeAgreement = (scope,key) => { S.ui[scope].f[key]=null; render(); };
+ACT.removeAgreement = (scope,key) => { S.ui[scope].f[key]=null; S.ui[scope].f[key+'Doc']=''; render(); };
 ACT.downloadAgreement = (scope,key) => {
   const file=S.ui[scope].f[key], link=document.createElement('a');
   link.href=URL.createObjectURL(file);
@@ -6474,7 +6443,13 @@ ACT.vdDrop = (id, kind) => {
   render();
   const el = document.getElementById('vd-drop-q'); if(el) el.focus();
 };
-ACT.openClient = id => { const c = id==='new' ? { name:'', address:'', prefix:'', rule:{type:'monthly'}, terms:'45', termsOther:'', tsDueDate:TODAY, po:'none', poNumber:'', recipients:[{ email:'', label:'Accounts payable', name:'', role:'to', primary:true }], contact:{ name:'', email:'', phone:'', phoneOk:false } } : {...clone(cl(id)),msaFile:cl(id).msaFile,poFile:cl(id).poFile}; c.terms = String(c.terms); if(!c.tsDueDate) c.tsDueDate = addDays(TODAY, c.tsDueDays!=null ? +c.tsDueDays : 2); delete c.tsDueDays; openDrawer({ type:'client', id, f:c }); };
+ACT.openClient = id => {
+  const c = id==='new' ? { name:'', address:'', prefix:'', terms:'45', termsOther:'', po:'none', poNumber:'', recipients:[{ email:'', label:'Accounts payable', name:'', role:'to', primary:true }], contact:{ name:'', email:'', phone:'', phoneOk:false } }
+    : {...clone(cl(id)), msaFile:cl(id).msaFile, poFile:cl(id).poFile, msaFileDoc:cl(id).msa?.file||'', poFileDoc:cl(id).poDoc||''};
+  if(c.terms!=='other' && !CLIENT_TERMS.includes(+c.terms)){ c.termsOther = c.terms; c.terms = 'other'; }
+  else if(c.terms==='other') c.termsOther = termsDays(c);
+  c.terms = String(c.terms); openDrawer({ type:'client', id, f:c });
+};
 ACT.openConsultant = id => { const c = co(id); if(!c) return; openDrawer({ type:'consultant', id, tab:'overview', edit:false, q:'', filter:'all', page:0, f:{ name:c.name, email:c.email||'', phone:c.phone||'', vendor:c.vendor, tried:false } }); };
 ACT.cdEdit = () => { const d = S.ui.drawer; if(!d || d.type!=='consultant') return; const c = co(d.id); d.edit = !d.edit; d.f = { name:c.name, email:c.email||'', phone:c.phone||'', vendor:c.vendor, tried:false }; render(); if(d.edit){ const el = document.getElementById('cd-n'); if(el) el.focus(); } };
 ACT.openPlacement = id => { if(!id) return; const p = pl(id); openDrawer({ type:'placement', id, tab:'engage', f:{ ...p, title:p.title, start:p.start, end:p.end, bill:p.bill||'', ot:p.ot||'', pay:p.pay||'', entity:p.entity||'TS', tsFormat:p.tsFormat||'', termsOn:!!p.termsOverride, termsDays:p.termsOverride?String(p.termsOverride):'' } }); };
@@ -6485,11 +6460,44 @@ ACT.openEmail = (id, type) => { const i = iv(id); if(!canPerm('send')){ toast('S
   openModal({ type:'email', id, f:Object.assign({ type:t, from:i.entity, to:{}, extra:'', cc:'', bcc:'accounts@'+ENTITIES[i.entity].from.split('@')[1], phase:'form', failedOnce:false, tried:false }, emailDefaults(i,t), emailAddrDefaults(i,t)) }); };
 ACT.openPayThanks = id => ACT.openEmail(id, 'thanks');
 ACT.openPayment = id => { if(!canPerm('payments')){ toast('Recording payments is disabled for this role.','warning'); return; } const i = iv(id); if(i.status==='sent'&&balance(i)<=0)return toast('This invoice is already paid.','info'); if(i.status!=='sent'){ toast('Payments can be recorded after the invoice is sent.','info'); return; } openModal({ type:'payment', id, f:{ amount:balance(i).toFixed(2), date:TODAY, method:'ACH transfer', ref:'', note:'', reason:'', reasonText:'', thanks:true, tried:false } }); };
-ACT.openPayout = id => { const i = iv(id), p = payoutInfo(i); if(!p.payMissing && p.remaining<=0)return toast('This payout is already settled.','info'); const left = p.payMissing ? '' : (p.remaining>0 ? p.remaining : p.expected).toFixed(2); openModal({ type:'payout', id, f:{ amount:left, date:TODAY, method:'ACH transfer', ref:'', confirm:p.contactable, lateReason:i.lateTsReason||'', tried:false } }); };
+
+function vendorAdmin(){
+  return (S.settings.payroll?.actor || 'u-ganesh') === 'u-ganesh';
+}
+function vendorDecisionControls(i,p){
+  const state = i.vendorDecision?.status;
+  const review = status => btn(status==='Approved'?'Approve':'Reject',{
+    act:'reviewVendorPayment',a:i.id,b:status,cls:'btn-xs',disabled:state===status,
+    aria:(status==='Approved'?'Approve ':'Reject ')+invNo(i)
+  });
+  return '<div style="display:grid;gap:5px;justify-items:end">'+
+    (vendorAdmin()?'<div class="row gap4">'+review('Approved')+review('Rejected')+'</div>':'')+
+    btn(p.partial?'Record remaining':'Record payment',{act:'openPayout',a:i.id,cls:'btn-xs btn-primary',disabled:state==='Rejected',title:state==='Rejected'?'Admin approval required':''})+'</div>';
+}
+function vendorBlocked(i){
+  if(i.vendorDecision?.status!=='Rejected') return false;
+  toast('An admin must approve this rejected payment before recording it.','warning');
+  return true;
+}
+ACT.reviewVendorPayment = (id,status) => {
+  const i=iv(id);
+  if(!vendorAdmin() || !i || !['Approved','Rejected'].includes(status)) return;
+  const p=payoutInfo(i);
+  if(p.remaining<=0 && !p.payMissing) return;
+  const reject=status==='Rejected', action=reject?'Reject':'Approve';
+  confirmBox(action+' vendor payment?',p.vendor.name+' ? '+invNo(i)+' ? '+(p.payMissing?'Pay rate missing':money(p.remaining))+
+    (reject?' ? Recording will be blocked until approved.':' ? Record the payment separately.'),
+    action,reject?'danger':'primary',()=>{
+      if(!vendorAdmin()) return;
+      i.vendorDecision={status,by:protoPerson().name,date:TODAY};
+      log(i,'Vendor payment '+status.toLowerCase()+' by '+i.vendorDecision.by);
+      save();
+    });
+};
+ACT.openPayout = id => { if(vendorBlocked(iv(id))) return; const i = iv(id), p = payoutInfo(i); if(!p.payMissing && p.remaining<=0)return toast('This payout is already settled.','info'); const left = p.payMissing ? '' : (p.remaining>0 ? p.remaining : p.expected).toFixed(2); openModal({ type:'payout', id, f:{ amount:left, date:TODAY, method:'ACH transfer', ref:'', confirm:p.contactable, lateReason:i.lateTsReason||'', tried:false } }); };
 ACT.openOverride = id => { const i = iv(id); openModal({ type:'override', id, f:{ entity:i.entity==='TS'?'AP':'TS', reason:'', tried:false } }); };
 ACT.openOnboard = () => openModal({ type:'onboard', f:{ termsOn:false, termsDays:'', name:'', email:'', phone:'', vendor:'V0', vOtherName:'', vOtherEmail:'', client:'', implementationManager:'', title:'', start:'', end:'', bill:'', ot:'', pay:'', placementType:'recurring', workLocation:'', scheduledStart:'', scheduledEnd:'', billRateUnit:'hourly', payRateUnit:'hourly', currency:'USD', rateEffectiveDate:'', perDiemAmount:'', perDiemType:'', overhead:'', invoiceFrequency:'', timesheetCycle:'', billingStartDate:'', poNumber:'', poExpiryDate:'', taxTerms:'', rateApprovalStatus:'pending', timesheetApprovalRequired:'yes', overtimeHolidayRules:'', reimbursableExpenseRules:'', clientInvoiceInstructions:'', contractReference:'', entity:'TS', tsFormat:'', tsOther:'', tried:false } });
 ACT.openPreview = id => openModal({ type:'preview', id, f:{} }, true);
-ACT.openRule = id => { const c = id ? cl(id) : null; openModal({ type:'rule', f:{ client:id||'', type:c?c.rule.type:'', day:c&&c.rule.day||22, anchor:c&&c.rule.anchor||TODAY, pattern:c&&c.rule.pattern||'445', fyStart:c&&c.rule.fyStart||FISCAL_DEFAULT_START, tried:false } }); };
 ACT.openNotes = tab => openModal({ type:'notes', f:{ tab:tab||'screens' } }, true);
 ACT.notesOpen = (act, arg) => { S.ui.modal = null; if(act==='go') go(arg); else ACT[act](arg); };
 function drawerDirty(){
@@ -6512,8 +6520,8 @@ ACT.confirmNo = () => { S.ui.confirm = null; CONFIRM_FN = null; render(); };
 /* Batch flow */
 ACT.newBatch = () => { S.ui.batch = newBatch(); render(); };
 ACT.discardBatch = () => confirmBox('Discard this batch?', 'Selections, uploaded files and reviewed hours for this batch will be cleared. Invoices already created are not affected.', 'Discard batch', 'danger', () => { S.ui.batch = newBatch(); toast('Batch discarded','info'); });
-ACT.startBatch = perId => { const per = pe(perId); S.ui.batch = newBatch(); S.ui.batch.client = per.client; setPath('ui.batch.period', perId); S.ui.drawer = null; S.ui.modal = null; go('#/batch'); };
-ACT.batchSel = id => { const b = S.ui.batch; b.sel[id] = !b.sel[id]; if(!b.sel[id]){ delete b.files[id]; delete b.rows[id]; delete b.confirmed[id]; delete b.drafts[id]; } b.ocr = selPls().length && selPls().every(p=>(b.rows[p.id])) ? 'done' : (b.ocr==='done'?'idle':b.ocr); render(); };
+ACT.startBatch = (perId,placementId) => { const per = pe(perId); if(cl(per.client).status!=='active'){ toast(`${cl(per.client).name} is inactive. Activate the client to create invoices.`,'warning'); return; } S.ui.batch = newBatch(); S.ui.batch.client = per.client; setPath('ui.batch.period', perId); if(placementId && S.ui.batch.sel[placementId]) S.ui.batch.sel={[placementId]:true}; S.ui.drawer = null; S.ui.modal = null; go('#/batch'); };
+ACT.batchSel = ids => { const b = S.ui.batch; for(const id of [].concat(ids)){ b.sel[id] = !b.sel[id]; if(!b.sel[id]){ delete b.files[id]; delete b.rows[id]; delete b.confirmed[id]; delete b.drafts[id]; } } b.ocr = selPls().length && selPls().every(p=>(b.rows[p.id])) ? 'done' : (b.ocr==='done'?'idle':b.ocr); render(); };
 ACT.batchStep = n => { n = +n; const b = S.ui.batch; if(n===2 && !selPls().length) return; if(n>=3 && !selPls().every(p=>b.rows[p.id])){ b.ocr = 'idle'; } b.step = n; S.ui.form.tryGenerate = false; render(); window.scrollTo({ top:0 }); };
 function addFiles(plId, list){
   const b = S.ui.batch, arr = b.files[plId] = b.files[plId] || [];
@@ -6704,7 +6712,7 @@ ACT.savePayment = () => {
   toast(`${invNo(i)}: ${st} · balance ${money(balance(i))}`, 'success', st==='Paid' && canPerm('send') ? { label:'Send thank you', fn:()=>ACT.openPayThanks(i.id) } : S.ui.drawer?null:{ label:'View invoice', fn:()=>ACT.openInv(i.id) });
   render();
 };
-ACT.savePayout = () => {
+ACT.savePayout = () => { if(vendorBlocked(iv(S.ui.modal.id))) return;
   const m = S.ui.modal, f = m.f, i = iv(m.id), po = payoutInfo(i); f.tried = true;
   if(po.payMissing){ render(); toast(PAY_ERR,'danger'); return; }
   const amt = r2(+f.amount), cap = r2(po.expected - po.paid), L = lateInfo(i), needLate = !!(L && L.delayedDays>0 && !(f.lateReason||'').trim());
@@ -6736,8 +6744,12 @@ ACT.applyOverride = () => {
 function sendTsRequest(plId, perId, f){
   const person = consOf(pl(plId)), key = plId+'|'+perId, to = (f.to||'').trim();
   const ex = S.data.reminders.find(r=>r.key===key);
-  if(ex){ ex.date = TODAY; ex.to = to; ex.count = (ex.count||1)+1; }
-  else S.data.reminders.push({ key, date:TODAY, to, count:1 });
+  if(ex){ if(!ex.first && (ex.count||1)===1) ex.first=ex.date; ex.date = TODAY; ex.to = to; ex.count = (ex.count||1)+1; }
+  else S.data.reminders.push({ key, first:TODAY, date:TODAY, to, count:1 });
+  const row=C().tsRows.find(r=>r.id===key);
+  if(row && collectionChanges(row).at(-1)?.value){
+    recordCollectionChange({...row,rem:{date:TODAY}},'');
+  }
   notify(`Timesheet request sent to ${person.name}.`, 'info', '#/timesheets');
 }
 ACT.openTsMail = (plId, perId) => openModal({ type:'tsmail', id:plId+'|'+perId, f:Object.assign(tsMailDefaults(plId, perId), { tried:false }) });
@@ -6873,26 +6885,25 @@ ACT.exportCSV = mode => {
 };
 
 /* Setup records */
-function regenPeriods(c){
-  const fresh = genPeriods(c.rule).map(p=>{ const wd = workdays(p.start,p.end); return { id:c.id+':'+p.start, client:c.id, start:p.start, end:p.end, label:periodLabel(p,c.rule), workdays:wd, expected:wd*8 }; });
-  const keep = S.data.periods.filter(p=>p.client===c.id && !fresh.some(x=>x.id===p.id) && S.data.invoices.some(i=>i.period===p.id));
-  S.data.periods = S.data.periods.filter(p=>p.client!==c.id).concat(keep, fresh);
-}
 ACT.addRecipient = () => { S.ui.drawer.f.recipients.push({ email:'', label:'', name:'', role:'cc', primary:false }); render(); };
 ACT.removeRecipient = k => { const r = S.ui.drawer.f.recipients; const wasP = r[+k].primary; r.splice(+k,1); if(wasP && r[0]) r[0].primary = true; render(); };
 ACT.setPrimary = k => { S.ui.drawer.f.recipients.forEach((r,j)=>{ r.primary = j===+k; if(r.primary) r.role = 'to'; }); render(); };
 ACT.saveClient = () => {
   const d = S.ui.drawer, f = d.f; f.tried = true; f.prefix = (f.prefix||'').toUpperCase().trim();
-  const tsDueOk = !!(f.tsDueDate && /^\d{4}-\d{2}-\d{2}$/.test(f.tsDueDate));
-  const bad = !f.name.trim() || !/^[A-Z0-9]{2,6}$/.test(f.prefix) || S.data.clients.some(c=>c.prefix===f.prefix && c.id!==d.id) || !f.recipients.some(r=>EMAIL_RE.test((r.email||'').trim())) || recipientErrors(f.recipients,true).some(Boolean) || ((f.contact.email||'').trim() && !EMAIL_RE.test(f.contact.email.trim())) || (f.terms==='other' && !(f.termsOther||'').trim()) || (f.rule.type==='custom' && !(+f.rule.day>=1 && +f.rule.day<=28)) || (f.rule.type==='fiscal445' && !f.rule.fyStart) || !f.rule.type || !tsDueOk;
+  const bad = !f.name.trim() || !/^[A-Z0-9]{2,6}$/.test(f.prefix) || S.data.clients.some(c=>c.prefix===f.prefix && c.id!==d.id) || !f.recipients.some(r=>EMAIL_RE.test((r.email||'').trim())) || recipientErrors(f.recipients,true).some(Boolean) || ((f.contact.email||'').trim() && !EMAIL_RE.test(f.contact.email.trim())) || !termsOk(f);
   if(bad){ render(); toast('Check the highlighted fields.','danger'); return; }
   const rec = f.recipients.filter(r=>(r.email||'').trim()).map(r=>({ email:r.email.trim(), label:(r.label||'').trim(), name:(r.name||'').trim(), role:r.primary?'to':(r.role||''), primary:!!r.primary })); if(!rec.some(r=>r.primary)){ rec[0].primary = true; rec[0].role = 'to'; }
-  const rule = billingRule(f.rule);
-  const data = { msaFile:f.msaFile, poFile:f.poFile, name:f.name.trim(), address:f.address, prefix:f.prefix, rule, terms: f.terms==='other' ? 'other' : +f.terms, termsOther:f.termsOther||'', tsDueDate:f.tsDueDate, po:f.po, poNumber:f.po==='none'?'':f.poNumber, recipients:rec, contact:f.contact };
+  const data = { msaFile:f.msaFile, poFile:f.poFile, name:f.name.trim(), address:f.address, prefix:f.prefix, terms: f.terms==='other' ? +f.termsOther : +f.terms, termsOther:'', po:f.po, poNumber:f.po==='none'?'':f.poNumber, recipients:rec, contact:f.contact };
   let c;
-  if(d.id==='new'){ c = Object.assign({ id:'C'+(S.data.clients.length+1), status:'active' }, data); S.data.clients.push(c); regenPeriods(c); }
-  else { c = cl(d.id); const ruleChanged = JSON.stringify(c.rule)!==JSON.stringify(rule); Object.assign(c, data); delete c.tsDueDays; if(ruleChanged) regenPeriods(c); }
-  S.ui.drawer = null; toast(`${c.name} saved${d.id==='new'?' — billing periods generated':''}`); render();
+  if(d.id==='new'){ c = Object.assign({ id:'C'+(S.data.clients.length+1), status:'active', rule:null, createdAt:TODAY }, data); S.data.clients.push(c); }
+  else c = cl(d.id);
+  const oldMsa = c.msaFile, oldPo = c.poFile; if(d.id!=='new') Object.assign(c, data);
+  /* The MSA shown here, on the client page and in Agreements is one record. */
+  if(f.msaFile && (d.id==='new' || f.msaFile!==oldMsa)) c.msa = Object.assign({ other:'APT IT' }, c.msa, { file:financeFiles.add(f.msaFile) }); else if(!f.msaFile && !f.msaFileDoc && c.msa) c.msa.file = '';
+  if(f.poFile && (d.id==='new' || f.poFile!==oldPo)) c.poDoc = financeFiles.add(f.poFile); else if(!f.poFile && !f.poFileDoc) c.poDoc = '';
+  touchClient(c); S.ui.drawer = null;
+  if(d.id==='new'){ go('#/client?id='+c.id); toast(`${c.name} added. Next, set up billing.`); }
+  else { toast(`${c.name} saved`); render(); }
 };
 ACT.saveConsultant = () => {
   const d = S.ui.drawer; if(!d || d.type!=='consultant' || !d.edit) return;
@@ -6915,7 +6926,7 @@ ACT.savePlacement = () => {
   if(!hasInv && f.client && cl(f.client) && f.client!==p.client) p.client = f.client;
   /* Existing invoices keep the terms they were created with — snapshot before the override changes. */
   S.data.invoices.filter(x=>x.placement===p.id && !x.terms).forEach(x=>{ const t0 = effTerms(p); x.terms = t0.text; x.termsDays = t0.days; x.termsSource = t0.source; });
-  Object.assign(p, { termsOverride:f.termsOn?+f.termsDays:null, title:f.title, implementationManager:f.implementationManager||'', start:f.start, end:f.end, bill:+f.bill||null, ot:+f.ot||0, pay:+f.pay||null, entity:f.entity, tsFormat:f.tsFormat, placementType:f.placementType||'recurring', location:f.location||'', actualStart:f.actualStart||f.start, actualEnd:f.actualEnd||'', billUnit:f.billUnit||'hourly', payUnit:f.payUnit||'hourly', currency:f.currency||'USD', rateEffective:f.rateEffective||f.start, perDiem:+f.perDiem||0, perDiemType:f.perDiemType||'daily', overhead:+f.overhead||0, invoiceFrequency:f.invoiceFrequency||cl(p.client).rule.type, timesheetCycle:f.timesheetCycle||cl(p.client).rule.type, billingStart:f.billingStart||f.start, poFile:f.poFile, poNumber:f.poNumber||'', poExpiry:f.poExpiry||'', taxTerms:f.taxTerms||'', rateApproval:f.rateApproval||'pending', tsApproval:f.tsApproval||'required', overtimeRules:f.overtimeRules||'', expenseRules:f.expenseRules||'', invoiceInstructions:f.invoiceInstructions||'', contractRef:f.contractRef||'', documents:f.documents||'' });
+  Object.assign(p, { termsOverride:f.termsOn?+f.termsDays:null, title:f.title, implementationManager:f.implementationManager||'', start:f.start, end:f.end, bill:+f.bill||null, ot:+f.ot||0, pay:+f.pay||null, entity:f.entity, tsFormat:f.tsFormat, placementType:f.placementType||'recurring', location:f.location||'', actualStart:f.actualStart||f.start, actualEnd:f.actualEnd||'', billUnit:f.billUnit||'hourly', payUnit:f.payUnit||'hourly', currency:f.currency||'USD', rateEffective:f.rateEffective||f.start, perDiem:+f.perDiem||0, perDiemType:f.perDiemType||'daily', overhead:+f.overhead||0, invoiceFrequency:f.invoiceFrequency||cl(p.client).rule?.type, timesheetCycle:f.timesheetCycle||cl(p.client).rule?.type, billingStart:f.billingStart||f.start, poFile:f.poFile, poNumber:f.poNumber||'', poExpiry:f.poExpiry||'', taxTerms:f.taxTerms||'', rateApproval:f.rateApproval||'pending', tsApproval:f.tsApproval||'required', overtimeRules:f.overtimeRules||'', expenseRules:f.expenseRules||'', invoiceInstructions:f.invoiceInstructions||'', contractRef:f.contractRef||'', documents:f.documents||'' });
   const iss = plIssues(p); S.ui.drawer = d.prev || null;
   const moved = p.client!==fromClient ? ` Client changed from ${cl(fromClient).name} to ${cl(p.client).name}.` : '';
   toast(iss.length ? `${p.id} saved — still missing ${iss.join(', ').toLowerCase()}.${moved}` : `${p.id} saved — billable${rateChanged?'. New rate applies to future invoices.':''}${moved?'.'+moved:''}`, iss.length?'info':'success'); render();
@@ -6927,7 +6938,7 @@ ACT.saveMove = () => {
   const from = cl(p.client), to = cl(f.client);
   const id = 'PL-'+(100+S.data.placements.length+1);
   const end = p.end>f.date ? p.end : addDays(f.date,180);
-  S.data.placements.push(Object.assign({}, p, { id, client:to.id, implementationManager:f.manager||'', start:f.date, end, bill:+f.bill, title:f.title||p.title, termsOverride:null, actualStart:f.date, actualEnd:'', rateEffective:f.date, billingStart:f.date, invoiceFrequency:to.rule.type, timesheetCycle:to.rule.type, poNumber:'', poExpiry:'', invoiceInstructions:'', contractRef:'', documents:'' }));
+  S.data.placements.push(Object.assign({}, p, { id, client:to.id, implementationManager:f.manager||'', start:f.date, end, bill:+f.bill, title:f.title||p.title, termsOverride:null, actualStart:f.date, actualEnd:'', rateEffective:f.date, billingStart:f.date, invoiceFrequency:to.rule?.type, timesheetCycle:to.rule?.type, poNumber:'', poExpiry:'', invoiceInstructions:'', contractRef:'', documents:'' }));
   if(p.end>=f.date){ p.end = addDays(f.date,-1); p.actualEnd = p.end; }
   S.ui.modal = null;
   const mgrName = im(f.manager);
@@ -6946,12 +6957,6 @@ ACT.saveOnboard = () => {
   const iss = plIssues(p); S.ui.modal = null;
   toast(`${f.name.trim()} onboarded · ${pid} ${iss.length?'saved as setup incomplete':'is billable'}`, iss.length?'info':'success', { label:'Open placement', fn:()=>ACT.openPlacement(pid) });
   render();
-};
-ACT.saveRule = () => {
-  const m = S.ui.modal, f = m.f, c = cl(f.client); f.tried = true;
-  if(!c || !f.type || (f.type==='custom' && !(+f.day>=1 && +f.day<=28)) || (f.type==='fiscal445' && !f.fyStart)){ render(); return; }
-  const rule = billingRule(f);
-  c.rule = rule; regenPeriods(c); S.ui.modal = null; toast(`Billing rule saved for ${c.name} — periods regenerated`); render();
 };
 function commitSummary(f, status, snap){
   const now = stamp();
@@ -7656,6 +7661,7 @@ loadTB();
 S.ui.cmd = { open:false, q:'', stack:[], idx:0, doneId:null }; S.ui.acct = false;
 window.__aptBoot = function(){ onRoute(); };
 </script>
+<script src="scripts/clients-v2.js"></script>
 <script src="scripts/finance-v2.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>

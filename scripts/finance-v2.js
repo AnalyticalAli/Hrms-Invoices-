@@ -8,10 +8,10 @@
     },
     batch: {
       batch: "Create invoices",
+      invoices: "Invoice Overview",
       timesheets: "Timesheets",
       vendordocs: "Vendor invoices",
       verify: "Verification",
-      invoices: "Invoices & sending",
     },
     receipts: {
       receipts: "Client payments",
@@ -23,7 +23,7 @@
       suppliers: "Vendors",
       consultants: "Consultants",
       placements: "Placements",
-      agreements: "Agreements",
+      agreements: "Contracts",
     },
     templates: {
       templates: "Invoice templates",
@@ -164,7 +164,8 @@
       "suppliers",
     ],
   ];
-  window.financeGroup = (r) => Object.keys(groups).find((g) => groups[g][r]);
+  window.financeGroup = (r) =>
+    r === "client" ? "clients" : Object.keys(groups).find((g) => groups[g][r]);
   for (const [g, tabs] of Object.entries(groups))
     for (const [key, label] of Object.entries(tabs))
       META[key] = [
@@ -192,7 +193,7 @@
       )
         .map(
           ([k, l]) =>
-            `<a href="#/${k}" ${r === k ? 'aria-current="page"' : ""}>${l}</a>`,
+            `<a href="#/${k}" ${r === k || (r === "client" && k === "clients") ? 'aria-current="page"' : ""}>${l}</a>`,
         )
         .join(
           "",
@@ -203,7 +204,7 @@
         .querySelector(".page-head")
         ?.insertAdjacentHTML(
           "afterend",
-          `<a class="v2tip" href="#/agreements">${dueReviews().length} agreement reviews due within 30 days →</a>`,
+          `<a class="v2tip" href="#/agreements">${dueReviews().length} contract reviews due within 30 days →</a>`,
         );
   };
   const popup = document.createElement("dialog");
@@ -230,6 +231,15 @@
   }
   const input = (k, l, value = "", type = "text", options = "required") =>
     `<label>${esc(l)}<input name="${k}" type="${type}" value="${esc(value)}" ${options}></label>`;
+  function subVendorFields(f = {}, prefix = "") {
+    const field = (key, label, type = "text", attrs = 'pattern=".*\\S.*"') =>
+      input(prefix + key, label, f[key] || "", type, "required " + attrs);
+    return `<small>Use sample data only. Type the authorized signer’s full name as the signature.</small>
+      <div class="vf-pair">${field("displayName", "Name")}${field("legal", "Company name")}</div>
+      <div class="vf-pair">${field("federalTaxId", "Federal Tax ID", "text", 'pattern="[0-9]{2}-?[0-9]{7}" placeholder="12-3456789" title="Enter nine digits, with an optional dash after the first two."')}${field("msaDate", "MSA date", "date", "")}</div>
+      <div class="vf-pair">${field("contact", "Contact person")}${field("ar", "Email", "email", "")}</div>
+      <div class="vf-pair">${field("phone", "Mobile number", "tel", 'pattern="[+]?(?:[ .\\(\\)\\-]*[0-9]){7,15}" title="Enter 7 to 15 digits."')}${field("signature", "Authorized signature")}</div>`;
+  }
   const sampleButton =
     '<button type="button" class="btn" id="v2fill">Use sample details</button>';
   function fill(values) {
@@ -356,6 +366,7 @@ function fileRow(title,file,detail,controls,status){
  const actions=url?`<a class="btn btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${ic('eye',15)} View</a><a class="btn btn-sm" download="${esc(name)}" href="${esc(url)}">${ic('download',15)} Download</a>`:''
  return `<div class="vd-entry"><div><b>${esc(title)}</b>${detail?`<p>${esc(detail)}</p>`:''}${name?`<p>${esc(name)}${!url?' · Preview unavailable':''}</p>`:''}</div>${status||badge(name?'On file':'Missing',name?'success':'warning')}<div class="row wrap">${actions}${controls}</div></div>`
 }
+window.financeFiles={row:fileRow,add(file){const key=uid('F')+' · '+file.name;blobs.set(key,URL.createObjectURL(file));return key}}
 const docNames={w9:'Signed W-9',insurance:'Insurance certificate',remit:'Bank instructions'}
 ACT.changeDocument=key=>{
  const [id,k]=key.split('/'),v=ve(id),f=record(v)
@@ -390,7 +401,7 @@ window.vendorFilesSection=v=>{
  return fileRow('PO · '+(c.po||p.poNumber||p.id),file,who+(date?' · Valid through '+fmtD(date):''),action(file?'Update PO':'Add PO','v2Chain',p.id,'file'),date&&date<TODAY?badge('Expired','danger'):null)+(c.file&&p.poFile?fileRow('Placement attachment',p.poFile,who,''):'')+(c.proof?fileRow('Signed vendor links',c.proof,who,''):'')
  }).join('')
  const card=(icon,title,html,control='')=>`<section class="pm-card vm-card">${vmCardHead(icon,title,'',control)}${html}</section>`
- return card('file','Company documents',`<p class="small muted">Use sample files only. Preview and download are available until you reload.</p>`+docs,action('Edit vendor details','v2Vendor',v.id,'edit'))+card('clock','Master services agreements',msas)+card('briefcase','Purchase orders',orders||'<p class="small muted">No linked placements yet.</p>')
+ return card('file','Company documents',`<p class="small muted">Use sample files only. Preview and download are available until you reload.</p>`+docs,action('Edit vendor details','v2Vendor',v.id,'edit'))+card('clock','Master services contracts',msas)+card('briefcase','Purchase orders',orders||'<p class="small muted">No linked placements yet.</p>')
 }
   VIEWS.suppliers = () =>
     view(
@@ -460,7 +471,7 @@ ${
         box.querySelector(".vf-pair").hidden = true;
         pane.hidden = false;
         pane.innerHTML = `<b>${newCompany ? "New sub-vendor" : "Link a vendor"} under ${esc(name)}</b>
- ${newCompany ? '<label>Legal business name<input id="child-name" required></label><label>Billing email<input id="child-email" required type="email"></label><p>You can complete this company’s documents from its own profile later.</p>' : `<label>Choose an existing company<select required><option value="">Select vendor</option>${available.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>`}
+ ${newCompany ? subVendorFields({}, "child-") : `<label>Choose an existing company<select required><option value="">Select vendor</option>${available.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>`}
  <p role="alert"></p><div class="row"><button type="button" class="btn btn-sm">Cancel</button><button type="button" class="btn btn-primary btn-sm">Add to list</button></div>`;
         const [cancel, confirm] = pane.querySelectorAll("button");
         const submit = form.querySelector("[type=submit]");
@@ -475,8 +486,10 @@ ${
           for (const el of pane.querySelectorAll("input,select"))
             if (!el.reportValidity()) return;
           if (newCompany) {
-            const legal = pane.querySelector("#child-name").value.trim(),
-              ar = pane.querySelector("#child-email").value.trim();
+            const paper = Object.fromEntries(Array.from(pane.querySelectorAll("input"),
+              el => [el.name.slice("child-".length), el.value.trim()]));
+            const { legal, ar, contact, phone } = paper;
+            paper.tax = paper.federalTaxId.slice(-4);
             if (
               !legal ||
               [
@@ -496,12 +509,12 @@ ${
               email: ar,
               invoiceEmail: ar,
               contactEmail: ar,
-              contact: "",
-              phone: "",
+              contact,
+              phone,
               terms: 30,
               contactPref: "yes",
               children: [],
-              paper: { legal, ar },
+              paper,
             });
             links.push(id);
           } else links.push(pane.querySelector("select").value);
@@ -560,6 +573,7 @@ ${
       pending = new Map(),
       v = ve(id) || { id: uid("V"), name: "", terms: 30, contactPref: "yes" },
       f = record(v);
+    const isSubVendor = !!f.displayName || (id !== "new" && parents(id).length > 0);
     const direct =
       id === "new" ||
       v.directSupplier ||
@@ -568,15 +582,16 @@ ${
     let sample = false;
     show(
       id === "new" ? "Add vendor" : "Edit vendor",
-      `<div class="vt-item"><p>Only name and billing email are needed to save.</p>${sampleButton}</div>
+      `<div class="vt-item"><p>${isSubVendor ? "Sub-vendor details" : "Only name and billing email are needed to save."}</p>${sampleButton}</div>
+ ${isSubVendor ? subVendorFields({displayName:v.name, phone:v.phone, ...f}) : `
  ${input("legal", "Legal business name", f.legal)}
- <div class="vf-pair">${input("ar", "Billing email", f.ar, "email")}${input("contact", "Billing contact (optional)", f.contact, "text", "")}</div>
+ <div class="vf-pair">${input("ar", "Billing email", f.ar, "email")}${input("contact", "Billing contact (optional)", f.contact, "text", "")}</div>`}
  <section id="vt-edit"></section>
  <details><summary>Tax & insurance</summary><p>Complete these documents before finishing onboarding.</p>
- <div class="vf-pair">${input("tax", "Tax ID · last four digits", f.tax, "text", 'pattern="[0-9]{4}" maxlength="4" inputmode="numeric"')}${input("expires", "Insurance valid through", f.expires, "date", "")}</div>
+ <div class="vf-pair">${isSubVendor ? "" : input("tax", "Tax ID · last four digits", f.tax, "text", 'pattern="[0-9]{4}" maxlength="4" inputmode="numeric"')}${input("expires", "Insurance valid through", f.expires, "date", "")}</div>
  ${attachment("w9", "Signed W-9", f.w9)}${attachment("insurance", "Insurance certificate", f.insurance)}</details>
  <details><summary>Bank details ${direct ? "" : "(optional)"}</summary><p>${direct ? "Needed for direct payments." : "Only direct payees need bank instructions."}</p>${input("bank", "Bank name and last four digits", f.bank, "text", "")}${attachment("remit", "Payment instructions", f.remit)}</details>
- <small>Use sample data only. After saving, open View documents to add agreements.</small>`,
+ <small>Use sample data only. After saving, open View documents to add contracts.</small>`,
       (data) => {
         if (!popup.querySelector("#vt-inline").hidden)
           return "Add the company to the list or cancel the link first.";
@@ -600,8 +615,10 @@ ${
             : f,
         );
         if (err) return err;
+        if (isSubVendor) data.tax = data.federalTaxId.slice(-4);
         Object.assign(v, {
           name: data.legal,
+          phone: isSubVendor ? data.phone : v.phone,
           paper: data,
           email: data.ar,
           invoiceEmail: data.ar,
@@ -636,6 +653,11 @@ ${
       sample = true;
       fill({
         legal: f.legal || "Sample Staffing LLC",
+        displayName: f.displayName || v.name || "Sample Staffing",
+        federalTaxId: "00-0004312",
+        msaDate: TODAY,
+        phone: "+1 202 555 0100",
+        signature: "Alex Example",
         tax: "4312",
         expires: addDays(TODAY, 365),
         bank: "Sample Bank • 7890",
@@ -655,7 +677,7 @@ ${
   };
   VIEWS.agreements = () =>
     view(
-      "Agreements & purchase orders",
+      "Contracts & purchase orders",
       "Review each signed relationship. An annual reminder does not set an expiry date.",
       agreements()
         .map((v) =>
@@ -687,7 +709,7 @@ ${
     let demo = false;
     show(
       "Master services agreement",
-      `<b>${esc(v.name)}</b>${sampleButton}${input("other", "Other signing company", parent ? ve(parent).name : f.other || "APT IT", "text", parent ? "readonly" : "required")}${attachment("file", "Signed agreement", f.file)}${input("start", "Effective date", f.start, "date")}<label><span><input name="annual" type="checkbox" ${f.review ? "checked" : ""}> Remind me after one year</span></label>${input("owner", "Internal review email", f.owner || "finance@example.com", "email")}${input("review", "Reminder date · change to reschedule", f.review, "date", "")}<p>Turn off the reminder after review. Replacing this agreement replaces its reminder.</p>`,
+      `<b>${esc(v.name)}</b>${sampleButton}${input("other", "Other signing company", parent ? ve(parent).name : f.other || "APT IT", "text", parent ? "readonly" : "required")}${attachment("file", "Signed agreement", f.file)}${input("start", "Effective date", f.start || (parent && parents(v.id).length === 1 ? v.paper?.msaDate : ""), "date")}<label><span><input name="annual" type="checkbox" ${f.review ? "checked" : ""}> Remind me after one year</span></label>${input("owner", "Internal review email", f.owner || "finance@example.com", "email")}${input("review", "Reminder date · change to reschedule", f.review, "date", "")}<p>Turn off the reminder after review. Replacing this agreement replaces its reminder.</p>`,
       (data) => {
         const err = upload(
           data,
@@ -704,6 +726,10 @@ ${
           v.linkMSAs ??= {};
           v.linkMSAs[parent] = data;
         } else v.msa = data;
+        if (cl(v.id)) {
+          v.msaFile = null;
+          touchClient(v);
+        }
         audit("Agreement updated · " + v.name);
       },
     );
@@ -761,23 +787,88 @@ ${
     S.data.invoices
       .filter((i) => i.status === "sent" && balance(i) > 0)
       .sort((a, b) => a.due.localeCompare(b.due));
-  VIEWS.receipts = () =>
-    view(
-      "Client payments",
-      "Record a full or partial payment. Reminders stop once the balance reaches zero.",
-      receipts()
-        .map((i) =>
-          row(
-            invNo(i) + " · " + cl(i.client).name,
-            consOf(pl(i.placement)).name + " · Due " + fmtD(i.due),
-            money(balance(i)) + " remaining",
-            buttons("Reminders", "openSchedule", i.id) +
-              buttons("Record payment", "openPayment", i.id, true),
-          ),
-        )
-        .join(""),
-      buttons("All invoices", "go", "#/invoices"),
+  ACT.collectionHistory = id => {
+    const r=C().tsRows.find(row=>row.id===id);
+    if(!r) return;
+    const person=consOf(r.pl), rem=r.rem;
+    const fields=[
+      ['Placement ID',r.pl.id],
+      ['Collection status',collectionTabs[collectionState(r)][0]],
+      ['Request window opens',fmtD(addDays(r.per.end,1))],
+      ['Submission deadline',fmtD(addDays(r.per.end,3))],
+      ['Initial request',!rem?'Not sent':rem.first?fmtD(rem.first):rem.count>1?'Date unavailable':fmtD(rem.date)],
+      ['Last reminder',rem?.count>1?fmtD(rem.date):'None'],
+      ['Reminders sent',String(Math.max(0,(rem?.count||0)-1))],
+      ['Recipient',rem?.to || person.email || 'Not available'],
+      ['Received',r.ts?.received?fmtD(r.ts.received):r.invoice?.dates?.ts?fmtD(r.invoice.dates.ts):r.invoice?'Date unavailable':'Awaiting timesheet'],
+      ['Invoice',r.invoice?invNo(r.invoice):'Not created']
+    ];
+    for(const change of collectionChanges(r).slice().reverse()){
+      fields.push([fmtD(change.date)+' - '+change.by,collectionTabs[change.from][0]+' to '+collectionTabs[change.to][0]+(change.value?' (manual)':' (automatic)')]);
+    }
+    show('Collection history', '<p>'+esc([person.name,cl(r.pl.client).name,r.per.label].join(' / '))+'</p><dl style="display:grid;grid-template-columns:auto 1fr;gap:12px 18px">'+
+      fields.map(([key,value])=>'<dt><b>'+key+'</b></dt><dd style="margin:0;overflow-wrap:anywhere">'+esc(value)+'</dd>').join('')+
+      '</dl><button type="button" class="btn" data-close>Close</button>');
+  };
+  ACT.clearReceipts = () => {
+    S.ui.receiptFilters = {};
+    render();
+  };
+  VIEWS.receipts = () => {
+    const f = S.ui.receiptFilters ||= {};
+    const all = receipts().map(i => {
+      const state = scheduleLabel(i).replace(/^On.*/, "On");
+      return {i, state, next: state === "On" && scheduleNext(i), amount:balance(i),
+        client:cl(i.client).name, consultant:consOf(pl(i.placement)).name};
+    });
+    const week = addDays(TODAY, 7);
+    const rows = all.filter(({i,state,next,client,consultant,amount}) =>
+      (!f.q || [client,consultant,invNo(i)].join(" ").toLowerCase().includes(f.q.trim().toLowerCase())) &&
+      (!f.client || f.client === i.client) &&
+      (!f.state || state === f.state) &&
+      (!f.min || amount >= Number(f.min)) &&
+      (!f.due || (f.due === "late" ? i.due < TODAY : f.due === "soon" ? i.due >= TODAY && i.due <= week : i.due > week)) &&
+      (!f.next || (next && next <= f.next))
     );
+    const total = list => money(list.reduce((sum,r) => sum+r.amount,0));
+    const pick = (key,title,options) => `<select class="select" id="receipt-${key}" aria-label="${title}" data-model="ui.receiptFilters.${key}" data-live="change">
+      <option value="">${title}</option>${options.map(([id,label]) => `<option value="${esc(id)}" ${id===f[key]?"selected":""}>${esc(label)}</option>`).join("")}</select>`;
+    const field = (key,type,label,attrs="") => `<input class="input" id="receipt-${key}" type="${type}" aria-label="${label}" placeholder="${label}" ${attrs} data-model="ui.receiptFilters.${key}" data-live="${type==="search"?"input":"change"}" value="${esc(f[key]||"")}">`;
+    const clients = [...new Map(all.map(r=>[r.i.client,r.client]))].sort((a,b)=>a[1].localeCompare(b[1]));
+    const late = rows.filter(r=>r.i.due<TODAY);
+    const soon = rows.filter(r=>r.i.due>=TODAY && r.i.due<=week);
+    const upcoming = rows.filter(r=>r.next && r.next<=week);
+    const stats = [
+      ["Overdue payments",total(late),plural(late.length,"invoice")+" past due","danger","alertCircle"],
+      ["Due in the next 7 days",total(soon),plural(soon.length,"invoice"),"warning","clock"],
+      ["Outstanding balance",total(rows),plural(rows.length,"open invoice"),"neutral","calendar"],
+      ["Upcoming reminders",upcoming.length,"Due by "+fmtDs(week),"info","mail"]
+    ];
+    return `<div class="page">${pageHead("Client payments","Review outstanding invoices, manage reminders and record payments.",buttons("All invoices","go","#/invoices"))}
+      <section class="grid g-kpi">${stats.map(([l,v,s,t,i])=>`<div class="kpi" style="min-height:0"><span class="kpi-top"><span class="kpi-ic" style="background:var(--${t==='neutral'?'surface-3':t+'-bg'});color:var(--${t==='neutral'?'text-3':t})">${ic(i,16)}</span><span class="kpi-lbl">${l}</span></span><span class="kpi-val" style="font-size:24px">${v}</span><span class="kpi-sub">${s}</span></div>`).join('')}</section>
+      <section class="card">
+      <div class="toolbar receipt-tools">
+        ${field("q","search","Invoice, client or consultant")}
+        ${pick("client","All clients",clients)}
+        ${pick("state","All reminders",["On","Off","Stopped","Not set"].map(s=>[s,s]))}
+        ${pick("due","All due dates",[["late","Overdue"],["soon","Today through "+fmtDs(week)],["later","After "+fmtDs(week)]])}
+        <details ${f.next||f.min?"open":""}><summary>More filters</summary>
+          <label>Next reminder by ${field("next","date","Next reminder by")}</label>
+          <label>Minimum balance ${field("min","number","Minimum balance",'min="0" step="0.01"')}</label>
+        </details>
+        ${buttons("Clear filters","clearReceipts")}
+      </div>
+      <div class="receipt-count" role="status">${rows.length} of ${all.length} open invoices</div>
+      <div style="overflow:auto"><table class="receipt-grid" aria-label="Client payments and reminders">
+      <thead><tr><th>Invoice</th><th>Client / Consultant</th><th>Due date</th><th class="right">Balance</th><th>Next reminder</th><th class="right">Actions</th></tr></thead>
+      <tbody>${rows.map(({i,client,consultant,amount,state,next})=>`<tr>
+        <td>${esc(invNo(i))}</td><td><b>${esc(client)}</b><br>${esc(consultant)}</td>
+        <td>${fmtD(i.due)} ${i.due<TODAY?badge("Overdue","danger"):""}</td>
+        <td class="right">${money(amount)}</td><td>${next?fmtD(next):state==="On"?"No upcoming dates":scheduleLabel(i)}</td>
+        <td><div class="actions">${buttons("Reminders","openSchedule",i.id)}${buttons("Record payment","openPayment",i.id,true)}</div></td>
+      </tr>`).join("") || `<tr><td colspan="6">${all.length?"No matches. Clear filters to see all open invoices.":"No outstanding invoices."}</td></tr>`}</tbody></table></div></section></div>`;
+  };
+
   const payable = () =>
     C()
       .payouts.filter((x) => x.p.remaining > 0)
@@ -860,10 +951,10 @@ ${
           buttons("View timesheets", "go", "#/timesheets"),
         ) +
         row(
-          "Annual agreement reviews",
+          "Annual contract reviews",
           "Notify the internal owner on the selected date.",
           "",
-          buttons("Manage agreements", "go", "#/agreements"),
+          buttons("Manage contracts", "go", "#/agreements"),
         ) +
         agreements()
           .filter((v) => v.msa?.review)
@@ -901,7 +992,7 @@ ${
         return false;
       }
       if (p.contract && p.contract.until < d.per.end) {
-        toast("Renew the order in Directory → Agreements.", "warning");
+        toast("Renew the order in Directory → Contracts.", "warning");
         return false;
       }
     }
@@ -1000,4 +1091,68 @@ ${
       if (n === 15) ACT.v2Chain(S.data.placements[0].id);
     });
   }
+})();
+// Page-local selection. Keep table-specific bulk workflows intact.
+(() => {
+  function enhance(table) {
+    const head = table.tHead?.rows[0];
+    if (!head || head.querySelector('input[type=checkbox]') ||
+        table.matches('.doc-lines,.is-lines,.pm-inv') || table.closest('[contenteditable=true]')) return;
+    const rows = Array.from(table.tBodies).flatMap(body => Array.from(body.rows))
+      .filter(row => !row.hidden && row.cells.length > 1 && row.cells[0].colSpan === 1);
+    if (!rows.length) return;
+    const batch = table.querySelector('[data-act=batchSel]');
+    function add(row,label){
+      const cell = batch ? row.cells[0] : document.createElement(row===head?'th':'td');
+      if(!batch){
+        cell.className='page-selection';
+        if(row===head) cell.rowSpan=table.tHead.rows.length;
+        row.prepend(cell);
+      }
+      const box=document.createElement('input');
+      box.type='checkbox';
+      box.setAttribute('aria-label',label);
+      box.title=label;
+      box.onclick=e=>e.stopPropagation();
+      cell.prepend(box);
+      return box;
+    }
+    const label='Select all rows on this page';
+    const master=add(head,label);
+    if(!batch){
+      table.querySelector('colgroup')?.prepend(document.createElement('col'));
+      for(const row of table.rows)
+        if(row.cells.length && row.parentElement!==table.tHead && !rows.includes(row)) row.cells[0].colSpan++;
+    }
+    const boxes=rows.map((row,n)=>batch ? row.querySelector('[data-act=batchSel]') :
+      add(row,'Select row '+(n+1)+' '+row.cells[0].textContent.trim().slice(0,60))).filter(b=>b&&!b.disabled);
+    function sync(){
+      const count=boxes.filter(b=>b.checked).length;
+      master.disabled=!boxes.length;
+      master.checked=count>0 && count===boxes.length;
+      master.indeterminate=count>0 && count<boxes.length;
+      master.title=count ? count+' of '+boxes.length+' selected' : label;
+      boxes.forEach(b=>b.closest('tr').classList.toggle('page-selected',b.checked));
+    }
+    master.onchange=()=>{
+      if(batch){
+        const ids=boxes.filter(b=>b.checked!==master.checked).map(b=>b.dataset.a);
+        const batchState=S.ui.batch;
+        if(!master.checked && ids.some(id=>batchState.files[id]||batchState.rows[id]||batchState.drafts[id])){
+          confirmBox('Clear selected placements?', 'This removes uploaded files and invoice drafts for the selected rows on this page.', 'Clear selection', 'danger', ()=>ACT.batchSel(ids));
+        } else if(ids.length) ACT.batchSel(ids);
+        return;
+      }
+      boxes.forEach(b=>b.checked=master.checked);
+      sync();
+    };
+    boxes.forEach(b=>b.addEventListener('change',sync));
+    sync();
+  }
+  function refresh(){document.querySelectorAll('table').forEach(enhance);}
+  new MutationObserver(records=>{
+    if(records.some(r=>Array.from(r.addedNodes).some(n=>n.nodeType===1 &&
+      (n.matches('table,thead,tbody,tr')||n.querySelector('table'))))) refresh();
+  }).observe(document.body,{childList:true,subtree:true});
+  refresh();
 })();

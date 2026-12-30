@@ -392,3 +392,32 @@ body:has(.v2dialog[open]) {
 .vendor-modal .vm-tabs{overflow-x:auto}
 .vendor-modal .vm-tab{flex-shrink:0}
 @media(max-width:640px){.vd-entry>div:first-child{flex-basis:65%}.vd-entry .row{width:100%}}
+
+
+.receipt-tools.toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:16px 20px 8px}
+.receipt-tools .select,.receipt-tools .input {width:auto;max-width:100%}
+.receipt-tools input[type=search] {flex:1 1 235px;min-width:0}
+.receipt-tools summary {cursor:pointer;font-weight:600}
+.receipt-tools details[open] {flex-basis:100%;order:1}
+.receipt-tools label {display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 16px 0 0}
+.receipt-count {padding:4px 20px 14px;font-size:13px}
+table.receipt-grid {width:100%;table-layout:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.receipt-grid .actions {display:flex;justify-content:flex-end;gap:6px}
+.receipt-grid .right {text-align:right}
+table tr > .page-selection {width:40px;min-width:40px;padding-inline:10px;text-align:center}
+.page-selection input {width:16px;height:16px;vertical-align:middle;cursor:pointer}
+table tbody tr.page-selected > td {background-color:var(--info-bg,#eff6ff)}
+select.collection-picker {
+  min-width: 154px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb,currentColor 24%,transparent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.collection-picker option {background:var(--surface,#fff);color:var(--text,#182232)}
+.collection-picker:focus-visible {outline:2px solid var(--info);outline-offset:2px}
+.invoice-report, .invoice-report > .card {min-width:0;max-width:100%}
+.invoice-report .invoice-stats.compact {grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+.invoice-report .tbl-wrap {max-width:100%;overflow-x:auto}
